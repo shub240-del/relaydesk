@@ -40,8 +40,9 @@ function parseAction(input: unknown): WorkspaceAction {
   }
 
   const fields = input as Record<string, unknown>;
-  const { action, caseId, runId, scenario, step } = fields;
-  if (action === "start" && (caseId === undefined || typeof caseId === "string")) return { action, caseId };
+  const { action, caseId, mode, runId, scenario, step } = fields;
+  if (action === "start" && (caseId === undefined || typeof caseId === "string") &&
+      (mode === undefined || mode === "evidence-recovery")) return { action, caseId, mode };
   if (action === "scenario" && typeof scenario === "string" && allowedScenarios.has(scenario as Scenario)) {
     return { action, scenario: scenario as Scenario };
   }
@@ -98,7 +99,7 @@ async function handle(
 ): Promise<Awaited<ReturnType<typeof readWorkspace>>> {
   switch (action.action) {
     case "start":
-      return updateWorkspace(session, (state) => startRun(state, action.caseId));
+      return updateWorkspace(session, (state) => startRun(state, action.caseId, action.mode));
     case "stop":
       return updateWorkspace(session, (state) => stopRun(state, action.runId));
     case "approve":

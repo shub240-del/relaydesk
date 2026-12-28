@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Draft } from "../lib/contracts";
+import { prepareDraft } from "../lib/draft";
 import { discover, reviewAccepted, signReview } from "../lib/identity";
 import {
   advanceEvidence,
   approveRun,
   commitDraft,
+  getRecord,
   initialWorkspace,
   reserveDraft,
   runScenario,
@@ -86,6 +88,42 @@ test("stop wins against a late in-flight draft, and a stale step cannot rerun wo
   assert.equal(commitDraft(stopped, runId, "new-lease", draft), stopped);
   assert.equal(approveRun(stopped, runId), stopped);
   assert.equal(stopped.agents.find(({ id }) => id === "family-draft")!.completed, 0);
+});
+
+test("the recovery drill rejects a mismatched result, reroutes and credits the backup", async () => {
+  const started = startRun(initialWorkspace(), undefined, "evidence-recovery");
+  const runId = started.run!.id;
+  const collected = advanceEvidence(started, runId, 0);
+  const recovered = advanceEvidence(collected, runId, 1);
+
+  assert.equal(recovered.assignedAgents.evidence, "evidence-backup");
+  assert.equal(recovered.run!.evidence!.daysAbsent, 4);
+  assert.equal(recovered.run!.trace.at(-2)!.title, "Reviewer output rejected");
+  assert.match(recovered.run!.trace.at(-2)!.detail, /returned 5 absences.*shows 4.*60 → 45/);
+  assert.equal(recovered.run!.trace.at(-1)!.agentId, "evidence-backup");
+  assert.equal(advanceEvidence(recovered, runId, 1), recovered);
+
+  const pending = reserveDraft(recovered, runId, lease, Date.now());
+  const prepared = await prepareDraft(getRecord(recovered, recovered.run!.caseId), recovered.run!.evidence!);
+  assert.match(prepared.body, /4 absences/);
+  const approved = approveRun(commitDraft(pending, runId, lease, prepared), runId);
+  const primary = approved.agents.find(({ id }) => id === "evidence-review")!;
+  const backup = approved.agents.find(({ id }) => id === "evidence-backup")!;
+  assert.deepEqual([primary.reputation, primary.completed, primary.rejected], [45, 0, 1]);
+  assert.deepEqual([backup.reputation, backup.completed, backup.rejected], [60, 1, 0]);
+});
+
+test("recovery stops before drafting when no backup is eligible", () => {
+  const initial = initialWorkspace();
+  const agents = initial.agents.filter(({ id }) => id !== "evidence-backup");
+  const started = startRun({ ...initial, agents }, undefined, "evidence-recovery");
+  const runId = started.run!.id;
+  const stopped = advanceEvidence(advanceEvidence(started, runId, 0), runId, 1);
+
+  assert.equal(stopped.run!.status, "stopped");
+  assert.equal(stopped.run!.trace.at(-1)!.title, "No eligible backup");
+  assert.equal(stopped.run!.evidence, null);
+  assert.equal(reserveDraft(stopped, runId, lease, Date.now()), stopped);
 });
 
 test("a draft can also be stopped before coordinator approval", () => {
