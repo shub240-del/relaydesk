@@ -1,5 +1,7 @@
 # Relaydesk
 
+[Silent demo video (MP4)](submission/Relaydesk-demo.mp4?raw=true) · [Proposal and AI log](submission/Relaydesk-proposal.pdf) · [Presentation](submission/Relaydesk.pptx)
+
 **District pilot** · [Setup, permissions and staging checklist](PILOT.md). Use fictional records only. Open **Explore demo** for the walkthrough below.
 
 Relaydesk gives a school attendance coordinator one place to verify an attendance signal, review a family follow-up draft and see how each agent earned permission to help. Built for Dumroo Hackathon 2026, problem 2.
@@ -17,7 +19,7 @@ Open [localhost:3000](http://localhost:3000). The local demo runs with synthetic
 
 ## Judge walkthrough
 
-1. In **Attendance desk**, open an attendance record and run the workflow. Watch Intake collect the source, Evidence Review verify the counts, and Family Draft prepare the outreach draft. Each handoff explains why the next agent was chosen.
+1. Open **Explore demo**. In **Case inbox**, choose a record and select **Prepare follow-up**. Watch Intake collect the source, Evidence Review verify the counts, and Family Draft prepare the outreach draft. Each handoff explains why the next agent was chosen.
 2. Review and approve the draft. Each agent credited for the work earns six points. Open **Agent network** to see the capabilities, owner, permissions and trust credited for the completed work. Approval records an internal decision. The demo has no messaging integration.
 3. Open **Safety checks** and run **Impersonation**, **Fabricated reviews** and **Bad work**. Each test uses a fixed fictional scenario and displays the attempted action, gate decision and reputation impact. Run them in any order.
 4. Start another workflow and select **Stop workflow** while it is active. Reload the page to verify that the same workspace shows it stopped. A stale step cannot commit after the stop.
