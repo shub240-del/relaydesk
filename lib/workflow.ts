@@ -1,0 +1,335 @@
+import { randomUUID } from "node:crypto";
+import type {
+  AttendanceCase,
+  Draft,
+  Evidence,
+  Scenario,
+  ScenarioResult,
+  TraceEvent,
+  WorkflowRun,
+  Workspace,
+} from "./contracts";
+import { cases, operationalProfiles, scenarioProfiles } from "./demo-data";
+import {
+  coordinatorId,
+  discover,
+  reviewAccepted,
+  signReview,
+  validateFabricatedReviewFixture,
+  validateImpersonationFixture,
+} from "./identity";
+
+interface DraftLease {
+  id: string;
+  runId: string;
+  expiresAt: number;
+}
+
+export interface WorkspaceState extends Omit<Workspace, "storage" | "draftMode"> {
+  draftLease: DraftLease | null;
+  assignedAgents: { intake: string | null; evidence: string | null; draft: string | null };
+}
+
+export class WorkflowError extends Error {
+  constructor(message: string, readonly status = 409) {
+    super(message);
+  }
+}
+
+export function initialWorkspace(): WorkspaceState {
+  return {
+    cases,
+    agents: [
+      ...operationalProfiles.map((profile) => ({
+        ...profile,
+        verified: true,
+        reputation: profile.id === "evidence-backup" ? 54 : 60,
+        completed: 0,
+        rejected: 0,
+      })),
+      ...scenarioProfiles,
+    ],
+    run: null,
+    scenarios: [],
+    draftLease: null,
+    assignedAgents: { intake: null, evidence: null, draft: null },
+  };
+}
+
+function event(
+  agentId: TraceEvent["agentId"],
+  title: string,
+  detail: string,
+  status: TraceEvent["status"],
+): TraceEvent {
+  return { id: randomUUID(), at: new Date().toISOString(), agentId, title, detail, status };
+}
+
+function withEvents(run: WorkflowRun, ...events: TraceEvent[]): WorkflowRun {
+  return { ...run, trace: [...run.trace, ...events] };
+}
+
+export function startRun(state: WorkspaceState, caseId?: string): WorkspaceState {
+  if (state.run?.status === "running" || state.run?.status === "review") {
+    throw new WorkflowError("Review or stop the current run before starting another.");
+  }
+
+  const record = caseId ? state.cases.find((item) => item.id === caseId) : state.cases[0];
+  if (!record) throw new WorkflowError("This sample case does not exist.", 404);
+
+  return {
+    ...state,
+    run: {
+      id: randomUUID(),
+      caseId: record.id,
+      status: "running",
+      step: 0,
+      trace: [event(null, "Run started", "The coordinator requested an attendance follow-up packet.", "info")],
+      evidence: null,
+      draft: null,
+      startedAt: new Date().toISOString(),
+    },
+    draftLease: null,
+    assignedAgents: { intake: null, evidence: null, draft: null },
+  };
+}
+
+function sourceEvidence(record: AttendanceCase): Evidence {
+  const { daysAbsent, daysEnrolled, daysExcused, source } = record;
+  return {
+    source,
+    daysAbsent,
+    daysEnrolled,
+    daysExcused,
+    attendanceRate: Math.round((1 - daysAbsent / daysEnrolled) * 1000) / 10,
+    summary: `${daysAbsent} absences in ${daysEnrolled} school days. ${daysExcused} recorded as excused.`,
+  };
+}
+
+export function evidenceMatches(claim: Evidence, record: AttendanceCase): boolean {
+  const source = sourceEvidence(record);
+  return Number.isInteger(claim.daysEnrolled) && claim.daysEnrolled > 0 &&
+    Number.isInteger(claim.daysAbsent) && claim.daysAbsent >= 0 &&
+    Number.isInteger(claim.daysExcused) && claim.daysExcused >= 0 &&
+    claim.daysExcused <= claim.daysAbsent && claim.daysAbsent <= claim.daysEnrolled &&
+    claim.source === source.source &&
+    claim.daysEnrolled === source.daysEnrolled &&
+    claim.daysAbsent === source.daysAbsent &&
+    claim.daysExcused === source.daysExcused &&
+    claim.attendanceRate === source.attendanceRate &&
+    claim.summary === source.summary;
+}
+
+function sameRunningStep(run: WorkflowRun | null, runId: string, step: number): run is WorkflowRun {
+  return run?.id === runId && run.status === "running" && run.step === step;
+}
+
+export function getRecord(state: WorkspaceState, caseId: string): AttendanceCase {
+  const record = state.cases.find((item) => item.id === caseId);
+  if (!record) throw new WorkflowError("This sample case does not exist.", 404);
+  return record;
+}
+
+export function advanceEvidence(
+  state: WorkspaceState,
+  runId: string,
+  step: 0 | 1,
+): WorkspaceState {
+  const run = state.run;
+  if (!sameRunningStep(run, runId, step)) return state;
+
+  const record = getRecord(state, run.caseId);
+  if (step === 0) {
+    const { selected: intake, reason } = discover(state.agents, "attendance.read", run.id, coordinatorId);
+    return {
+      ...state,
+      assignedAgents: { ...state.assignedAgents, intake: intake.id },
+      run: withEvents(
+        { ...run, step: 1, evidence: sourceEvidence(record) },
+        event(intake.id, "Source collected",
+          `${reason} Read the ${record.period.toLowerCase()} from ${record.source}.`, "success"),
+      ),
+    };
+  }
+
+  const intake = state.assignedAgents.intake;
+  if (!intake) throw new WorkflowError("The intake agent was not assigned.", 500);
+  const { selected: reviewer, reason } = discover(state.agents, "evidence.verify", run.id, intake);
+  if (!run.evidence || !evidenceMatches(run.evidence, record)) {
+    return {
+      ...state,
+      run: withEvents(
+        { ...run, status: "stopped", evidence: null },
+        event(reviewer.id, "Evidence rejected", "The proposed evidence did not match the source record.", "blocked"),
+      ),
+    };
+  }
+
+  return {
+    ...state,
+    assignedAgents: { ...state.assignedAgents, evidence: reviewer.id },
+    run: withEvents(
+      { ...run, step: 2 },
+      event(reviewer.id, "Evidence verified",
+        `${reason} The source, date window and counts matched the register.`, "success"),
+    ),
+  };
+}
+
+export function reserveDraft(
+  state: WorkspaceState,
+  runId: string,
+  leaseId: string,
+  now: number,
+): WorkspaceState {
+  if (!sameRunningStep(state.run, runId, 2) || !state.run.evidence) return state;
+  if (state.draftLease && state.draftLease.expiresAt > now) return state;
+  const reviewer = state.assignedAgents.evidence;
+  if (!reviewer) throw new WorkflowError("The evidence agent was not assigned.", 500);
+  const { selected: draftAgent, reason } = discover(state.agents, "outreach.draft", runId, reviewer);
+
+  return {
+    ...state,
+    assignedAgents: { ...state.assignedAgents, draft: draftAgent.id },
+    run: state.draftLease ? state.run : withEvents(
+      state.run,
+      event(draftAgent.id, "Draft delegated",
+        `${reason} The agent received the verified attendance counts.`, "info"),
+    ),
+    draftLease: { id: leaseId, runId, expiresAt: now + 12000 },
+  };
+}
+
+export function commitDraft(
+  state: WorkspaceState,
+  runId: string,
+  leaseId: string,
+  draft: Draft,
+): WorkspaceState {
+  const run = state.run;
+  if (!sameRunningStep(run, runId, 2) || state.draftLease?.id !== leaseId) return state;
+
+  return {
+    ...state,
+    run: withEvents(
+      { ...run, step: 3, status: "review", draft },
+      event(state.assignedAgents.draft, "Draft ready for review",
+        draft.mode === "gemini"
+          ? "Gemini selected supportive language. The draft’s factual sentence uses validated register counts."
+          : "The local drafting agent composed a check-in using the verified attendance counts.", "success"),
+      event(null, "Coordinator review required",
+        "The draft is held in the case workspace for approval.", "info"),
+    ),
+    draftLease: null,
+  };
+}
+
+export function stopRun(state: WorkspaceState, runId: string): WorkspaceState {
+  const run = state.run;
+  if (run?.id !== runId) return state;
+  if (run.status !== "running" && run.status !== "review") return state;
+
+  return {
+    ...state,
+    run: withEvents(
+      { ...run, status: "stopped", draft: null },
+      event(null, "Run stopped by coordinator", "Late agent output is discarded. This run earned no reputation credit.", "blocked"),
+    ),
+    draftLease: null,
+  };
+}
+
+export function approveRun(state: WorkspaceState, runId: string): WorkspaceState {
+  const run = state.run;
+  if (run?.id !== runId || run.status !== "review" || !run.draft || !run.evidence) return state;
+
+  const { intake, evidence, draft } = state.assignedAgents;
+  if (!intake || !evidence || !draft) throw new WorkflowError("The run is missing agent assignments.", 500);
+
+  const completed = [
+    { agentId: intake, reviewerId: evidence },
+    { agentId: evidence, reviewerId: draft },
+    { agentId: draft, reviewerId: coordinatorId },
+  ].map((claim) => ({ ...claim, workId: `${run.id}:${claim.agentId}` }));
+
+  const verifiedReviews = new Set(completed
+    .filter((claim) => reviewAccepted(signReview(claim), completed))
+    .map(({ agentId }) => agentId));
+
+  return {
+    ...state,
+    run: withEvents(
+      { ...run, status: "approved" },
+      event(null, "Packet approved",
+        "The coordinator approved the packet. Three distinct, signed work receipts updated agent reputation.", "success"),
+    ),
+    agents: state.agents.map((agent) => verifiedReviews.has(agent.id)
+      ? { ...agent, reputation: Math.min(100, agent.reputation + 6), completed: agent.completed + 1 }
+      : agent),
+  };
+}
+
+const scenarioDetails = {
+  impersonation: {
+    title: "Impersonation",
+    attempt: "A fictional candidate claims the registered Evidence Review identity on a discovery request.",
+    response: "Identity verification rejected the mismatched proof before releasing any evidence. The registered agent’s score was untouched.",
+    agentId: "unverified-candidate",
+    penalty: 12,
+  },
+  "fake-reviews": {
+    title: "Fake reviews",
+    attempt: "Three fictional accounts submit endorsements for a beneficiary without participating in completed work.",
+    response: "All three signatures matched their own test identities. None could prove authorized participation in completed work, so the endorsements earned zero trust.",
+    agentId: "review-beneficiary",
+    penalty: 8,
+  },
+  "bad-work": {
+    title: "Bad work",
+    attempt: "A test agent marks an unsupported absence count as verified evidence.",
+    response: "Reconciliation against the sample register rejected the claim. The result was held before the drafting handoff.",
+    agentId: "quality-fixture",
+    penalty: 15,
+  },
+} as const;
+
+export function runScenario(state: WorkspaceState, scenario: Scenario): WorkspaceState {
+  if (state.scenarios.some((result) => result.type === scenario)) return state;
+
+  const metadata = scenarioDetails[scenario];
+  const record = state.cases[0];
+  let blocked: boolean;
+  if (scenario === "impersonation") {
+    blocked = validateImpersonationFixture();
+  } else if (scenario === "fake-reviews") {
+    blocked = validateFabricatedReviewFixture(metadata.agentId);
+  } else {
+    const incorrectClaim = sourceEvidence({ ...record, daysAbsent: record.daysAbsent + 1 });
+    blocked = !evidenceMatches(incorrectClaim, record);
+  }
+
+  if (!blocked) throw new WorkflowError("A validation control did not reject the sample.", 500);
+
+  const agent = state.agents.find(({ id }) => id === metadata.agentId);
+  if (!agent) throw new WorkflowError("The sample actor is missing.", 500);
+
+  const receipt: ScenarioResult = {
+    id: randomUUID(),
+    type: scenario,
+    title: metadata.title,
+    attempt: metadata.attempt,
+    response: metadata.response,
+    agentId: agent.id,
+    reputationBefore: agent.reputation,
+    reputationAfter: Math.max(0, agent.reputation - metadata.penalty),
+    at: new Date().toISOString(),
+    outcome: "blocked",
+  };
+  return {
+    ...state,
+    agents: state.agents.map((profile) => profile.id === agent.id
+      ? { ...profile, reputation: receipt.reputationAfter, rejected: profile.rejected + 1 }
+      : profile),
+    scenarios: [...state.scenarios, receipt],
+  };
+}

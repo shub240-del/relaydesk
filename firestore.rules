@@ -1,0 +1,10 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The Next.js server uses the Admin SDK and enforces workspace scope.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
