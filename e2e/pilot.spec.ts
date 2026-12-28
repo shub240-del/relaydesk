@@ -154,3 +154,68 @@ test("expired lease resumes in new process, concurrent deliveries and approvals 
   expect(stopped.run?.status).toBe("stopped");
   expect(stopped.run?.draft).toBeNull();
 });
+
+for (const width of [390, 1440]) {
+  test(
+    "Keyboard, evidence, approval and staff import at " + width + "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 950 });
+      const fits = async () =>
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      await page.goto("/");
+      await fits();
+      await expect(
+        page.getByRole("heading", {
+          name: "Turn attendance records into review-ready follow-ups.",
+        }),
+      ).toBeVisible();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(
+        page.getByRole("link", { name: "Explore demo" }),
+      ).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/demo$/);
+      await page
+        .getByRole("button", { name: "Prepare follow-up" })
+        .press("Enter");
+      const approve = page.getByRole("button", { name: "Approve draft" });
+      await expect(approve).toBeVisible({ timeout: 12000 });
+      await fits();
+      const evidence = page.getByRole("region", {
+        name: "Attendance evidence",
+      });
+      await expect(evidence).toContainText("AT-0724");
+      await expect(evidence).toContainText("Verified");
+      const draft = page.getByRole("region", { name: "Family check-in draft" });
+      await expect(draft).toContainText("4 absences");
+      if (width === 390) {
+        expect((await evidence.boundingBox())!.y).toBeLessThan(
+          (await draft.boundingBox())!.y,
+        );
+        expect((await draft.boundingBox())!.y).toBeLessThan(
+          (await page
+            .getByRole("region", { name: "Agent workflow" })
+            .boundingBox())!.y,
+        );
+      }
+      await page.getByRole("link", { name: "Review draft" }).press("Enter");
+      await page.keyboard.press("Tab");
+      await expect(approve).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("status").filter({ hasText: "Approved" }),
+      ).toBeVisible();
+      await login(page, randomUUID(), "coordinator");
+      const trigger = page.getByRole("button", { name: "Import attendance" });
+      await trigger.press("Enter");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(page.getByRole("textbox")).toBeFocused();
+      await fits();
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    },
+  );
+}

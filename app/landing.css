@@ -1,0 +1,358 @@
+.landing {
+  width: min(1200px, 89%);
+  margin: auto;
+  color: #1f382e;
+}
+.landing header,
+.landing nav,
+.hero-links,
+.hero-links a,
+.paper-head,
+.counts,
+.counts span,
+.citation,
+.folio section div,
+.folio section span,
+.steps span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.landing header {
+  justify-content: space-between;
+  padding: 23px 0;
+  border-bottom: 1px solid #dcded5;
+}
+.landing nav {
+  gap: 30px;
+}
+.landing a:not(.wordmark) {
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.landing a:not(.button) {
+  color: inherit;
+}
+.landing a:not(.button):hover {
+  color: var(--accent);
+}
+.landing .button {
+  padding: 13px 23px;
+  border-radius: 9px;
+}
+.landing nav .button {
+  background: #224838;
+}
+.landing nav .button:hover {
+  background: var(--rail);
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: 5%;
+  padding: clamp(44px, 5vw, 76px) 0;
+}
+.hero small,
+.steps span {
+  color: var(--accent);
+  font: bold 12px/1.4 monospace;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+.hero > div:first-child small:before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 30px;
+  height: 2px;
+  background: currentColor;
+  margin-right: 12px;
+}
+.hero h1 {
+  font:
+    500 clamp(55px, 5.48vw, 79px)/0.99 Georgia,
+    serif;
+  letter-spacing: -0.055em;
+  margin: 22px 0;
+}
+.hero em {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.hero > div > p,
+.steps p,
+.folio p,
+.citation {
+  color: var(--secondary);
+  line-height: 1.55;
+}
+.hero > div > p {
+  font-size: 19px;
+  max-width: 455px;
+}
+.hero-links {
+  gap: 26px;
+  margin-top: 30px;
+}
+.hero-links .button {
+  min-height: 50px;
+  gap: 16px;
+}
+.folio {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  background: #204939;
+  border-radius: 24px;
+  padding: 62px 9% 54px;
+  overflow: hidden;
+}
+.folio > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: #b6d2a54a;
+  fill: none;
+  z-index: -2;
+}
+.folio article {
+  position: relative;
+  width: 100%;
+  max-width: 425px;
+  background: var(--surface);
+  padding: 26px;
+  border-radius: 15px;
+  box-shadow: 0 14px 28px #001e193b;
+}
+.folio article:before,
+.folio article:after {
+  content: "";
+  position: absolute;
+  inset: -9px 7px 15px;
+  transform: rotate(-4deg);
+  background: #e4ac84;
+  border-radius: 14px;
+  z-index: -1;
+}
+.folio article:after {
+  transform: rotate(3deg);
+  background: #f7dec6;
+}
+.paper-head {
+  gap: 13px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+}
+.paper-head span {
+  border-radius: 50%;
+  background: #f3ddd0;
+  color: #87442e;
+  padding: 13px;
+  font-weight: bold;
+}
+.paper-head h2 {
+  font-size: 21px;
+  margin-bottom: 2px;
+}
+.folio p,
+.citation {
+  font-size: 13px;
+}
+.counts {
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.counts strong {
+  font-size: 26px;
+  letter-spacing: -1px;
+}
+.counts span,
+.folio section span {
+  color: #2c6243;
+  background: #e4efe5;
+  border-radius: 20px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+}
+.marks {
+  display: flex;
+  gap: 4px;
+  margin: 13px 0;
+}
+.marks i {
+  flex: 1;
+  background: #70937a;
+  height: 22px;
+  border-radius: 3px;
+}
+.marks .missed {
+  background: #bc583c;
+}
+.citation {
+  font-size: 12px;
+}
+.folio section {
+  margin-top: 20px;
+  background: #f5f4ef;
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 10px;
+}
+.folio section div {
+  font-size: 14px;
+  font-weight: bold;
+}
+.folio section span {
+  margin-left: auto;
+  color: #8f4325;
+  background: #f9e5d2;
+}
+.folio section p {
+  margin-top: 10px;
+  color: #414a41;
+  font-size: 14px;
+}
+.folio small {
+  position: absolute;
+  bottom: 18px;
+  color: #deeadc;
+  font-size: 10px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6%;
+  padding: 38px 0 60px;
+  border-top: 1px solid #d7dcd2;
+}
+.steps span {
+  gap: 14px;
+}
+.steps span:after {
+  content: "";
+  height: 1px;
+  background: #dadcd3;
+  flex: 1;
+}
+.steps h2 {
+  font-size: 22px;
+  margin: 16px 0 8px;
+}
+.steps p {
+  font-size: 15px;
+}
+@media (max-width: 1100px) {
+  .landing {
+    width: 93%;
+  }
+  .hero {
+    gap: 3%;
+  }
+  .folio {
+    padding-inline: 6%;
+  }
+  .folio article {
+    padding: 20px;
+  }
+}
+@media (max-width: 900px) {
+  .landing {
+    max-width: 620px;
+    width: 90%;
+  }
+  .hero,
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 38px;
+  }
+  .hero h1 {
+    font-size: clamp(44px, 11.8vw, 68px);
+  }
+  .hero > div > p {
+    font-size: 17px;
+  }
+  .steps {
+    gap: 28px;
+  }
+  .landing header {
+    padding: 18px 0;
+  }
+}
+@media (max-width: 520px) {
+  .landing nav {
+    gap: 14px;
+  }
+  .landing .wordmark {
+    font-size: 20px;
+    gap: 5px;
+  }
+  .landing .wordmark svg {
+    width: 28px;
+    height: 28px;
+    padding: 5px;
+  }
+  .landing a:not(.wordmark) {
+    font-size: 13px;
+  }
+  .landing nav .button {
+    padding: 9px 13px;
+  }
+  .hero-links {
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .hero-links .button {
+    padding: 11px 15px;
+    gap: 9px;
+  }
+  .hero small {
+    font-size: 10px;
+  }
+  .hero h1 {
+    margin: 18px 0;
+  }
+  .hero {
+    padding: 36px 0;
+  }
+  .folio {
+    padding: 38px 5% 50px;
+  }
+  .folio article {
+    padding: 16px;
+  }
+  .folio section {
+    padding: 12px;
+  }
+  .folio section div {
+    flex-wrap: wrap;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .folio section span {
+    font-size: 11px;
+    padding: 5px;
+  }
+  .paper-head p,
+  .citation {
+    font-size: 11px;
+  }
+  .counts strong {
+    font-size: 22px;
+  }
+  .marks {
+    gap: 3px;
+  }
+  .folio small {
+    font-size: 9px;
+  }
+}
+.hero h1 span {
+  white-space: nowrap;
+}
