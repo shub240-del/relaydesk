@@ -1,8 +1,9 @@
 import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { BlobError, BlobPreconditionFailedError, get, put } from "@vercel/blob";
 import type { Workspace } from "./contracts";
 import { configuredDraftMode } from "./draft";
-import { initialWorkspace, type WorkspaceState } from "./workflow";
+import { initialWorkspace, WorkflowError, type WorkspaceState } from "./workflow";
 
 type MemoryEntry = { value: WorkspaceState; expiresAt: number };
 
@@ -38,6 +39,43 @@ function document(db: Firestore, session: string) {
   return db.collection("relaydeskDemoWorkspaces").doc(session);
 }
 
+function hasHostedDemoStore(): boolean {
+  return Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+}
+
+async function readHostedDemo(path: string) {
+  const stored = await get(path, { access: "private", useCache: false });
+  if (stored?.statusCode !== 200) return null;
+  const entry = await new Response(stored.stream).json() as MemoryEntry;
+  const state = entry.expiresAt > Date.now() ? entry.value : initialWorkspace();
+  return { state, etag: stored.blob.etag };
+}
+
+async function updateHostedDemo(path: string, mutate: (state: WorkspaceState) => WorkspaceState) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const snapshot = await readHostedDemo(path);
+    const before = snapshot?.state ?? initialWorkspace();
+    const state = mutate(before);
+    if (state === before) return state;
+
+    const entry: MemoryEntry = { value: state, expiresAt: Date.now() + sessionLifetime * 1000 };
+    try {
+      await put(path, JSON.stringify(entry), {
+        access: "private",
+        contentType: "application/json",
+        ttlDays: 1,
+        ...(snapshot ? { ifMatch: snapshot.etag } : { allowOverwrite: false }),
+      });
+      return state;
+    } catch (error) {
+      if (error instanceof BlobPreconditionFailedError) continue;
+      if (!snapshot && error instanceof BlobError && await readHostedDemo(path)) continue;
+      throw error;
+    }
+  }
+  throw new WorkflowError("The workspace changed during the request. Please retry.");
+}
+
 function readMemory(session: string): WorkspaceState {
   const stored = memory.get(session);
   return stored && stored.expiresAt > Date.now() ? stored.value : initialWorkspace();
@@ -53,7 +91,12 @@ function saveMemory(session: string, state: WorkspaceState) {
 
 export async function readWorkspace(session: string): Promise<WorkspaceState> {
   const db = configuredFirestore();
-  if (!db) return readMemory(session);
+  if (!db) {
+    if (hasHostedDemoStore()) {
+      return (await readHostedDemo(`relaydesk/${session}.json`))?.state ?? initialWorkspace();
+    }
+    return readMemory(session);
+  }
 
   const snapshot = await document(db, session).get();
   return (snapshot.data()?.state as WorkspaceState | undefined) ?? initialWorkspace();
@@ -65,6 +108,7 @@ export async function updateWorkspace(
 ): Promise<WorkspaceState> {
   const db = configuredFirestore();
   if (!db) {
+    if (hasHostedDemoStore()) return updateHostedDemo(`relaydesk/${session}.json`, mutate);
     const before = readMemory(session);
     const after = mutate(before);
     if (before !== after) saveMemory(session, after);
@@ -87,7 +131,7 @@ export function presentWorkspace(state: WorkspaceState): Workspace {
   const { cases, agents, run, scenarios } = state;
   return {
     cases, agents, run, scenarios,
-    storage: configuredFirestore() ? "firestore" : "demo",
+    storage: configuredFirestore() ? "firestore" : hasHostedDemoStore() ? "hosted-demo" : "demo",
     draftMode: configuredDraftMode(),
   };
 }

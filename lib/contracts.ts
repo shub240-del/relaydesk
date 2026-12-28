@@ -80,7 +80,7 @@ export interface Workspace {
   agents: AgentProfile[];
   run: WorkflowRun | null;
   scenarios: ScenarioResult[];
-  storage: "demo" | "firestore";
+  storage: "demo" | "hosted-demo" | "firestore";
   draftMode: "template" | "gemini";
 }
 
