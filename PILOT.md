@@ -48,3 +48,5 @@ Starts include the register version and previous run ID seen by the coordinator.
 If the Firebase settings are incomplete the sign-in page explains that staff access is unavailable before asking for credentials. A recovery batch with failed deliveries logs an error, moves pending work behind other jobs and returns a nonzero exit code in one-shot mode. Continuous recovery retries on the next pass.
 
 The Vercel Queue SDK currently requests minimatch 10. The package override selects the patched 11.0.28 version. Recheck it when updating the SDK.
+
+Keep Firebase Admin on the compatible 13.x line with its transitive uuid override until the Auth module passes tests/runtime.test.ts and the deployed preview smoke check. Firebase Admin 14.7.0 used a CommonJS dependency that required an ESM-only module, which failed on Vercel despite loading under the local Node defaults.
