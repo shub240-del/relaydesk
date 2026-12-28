@@ -15,7 +15,11 @@ import {
   stopRun,
 } from "../lib/workflow";
 
-const draft: Draft = { subject: "Synthetic case", body: "Grounded draft contents", mode: "template" };
+const draft: Draft = {
+  subject: "Synthetic case",
+  body: "Grounded draft contents",
+  mode: "template",
+};
 const lease = "draft-lease-test";
 
 function evidenceReady() {
@@ -28,47 +32,78 @@ function evidenceReady() {
 test("three signed managed identities cooperate, with one credit per approved work receipt", () => {
   const { state, runId } = evidenceReady();
   assert.equal(state.run!.evidence!.attendanceRate, 80);
-  assert.match(state.run!.trace.at(-1)!.detail, /Ranked ahead of Evidence Backup/);
-  assert.deepEqual([...new Set(state.run!.trace.flatMap(({ agentId }) => agentId || []))], [
-    "attendance-intake", "evidence-review",
-  ]);
+  assert.match(
+    state.run!.trace.at(-1)!.detail,
+    /Ranked ahead of Evidence Backup/,
+  );
+  assert.deepEqual(
+    [...new Set(state.run!.trace.flatMap(({ agentId }) => agentId || []))],
+    ["attendance-intake", "evidence-review"],
+  );
 
   const reserved = reserveDraft(state, runId, lease, Date.now());
   const ready = commitDraft(reserved, runId, lease, draft);
   assert.equal(ready.run!.status, "review");
   assert.equal(ready.run!.step, 3);
   assert.equal(ready.run!.draft, draft);
-  assert.equal(ready.agents.find(({ id }) => id === "family-draft")!.reputation, 60);
+  assert.equal(
+    ready.agents.find(({ id }) => id === "family-draft")!.reputation,
+    60,
+  );
 
   const approved = approveRun(ready, runId);
   assert.equal(approved.run!.status, "approved");
   for (const id of ["attendance-intake", "evidence-review", "family-draft"]) {
-    assert.equal(approved.agents.find((agent) => agent.id === id)!.reputation, 66);
-    assert.equal(approved.agents.find((agent) => agent.id === id)!.completed, 1);
+    assert.equal(
+      approved.agents.find((agent) => agent.id === id)!.reputation,
+      66,
+    );
+    assert.equal(
+      approved.agents.find((agent) => agent.id === id)!.completed,
+      1,
+    );
   }
   assert.equal(approveRun(approved, runId), approved);
 });
 
 test("discovery checks requester scope, ranks verified backup, and credits the selected peer", () => {
   const state = initialWorkspace();
-  const profiles = state.agents.map((agent) => agent.id === "evidence-backup"
-    ? { ...agent, reputation: 85 }
-    : agent.id === "quality-fixture" ? { ...agent, reputation: 99, permissions: ["Validate source and attendance counts"] }
-    : agent);
-  assert.throws(() => discover(profiles, "evidence.verify", "test-run", "family-draft"),
-    /requester cannot access/);
+  const profiles = state.agents.map((agent) =>
+    agent.id === "evidence-backup"
+      ? { ...agent, reputation: 85 }
+      : agent.id === "quality-fixture"
+        ? {
+            ...agent,
+            reputation: 99,
+            permissions: ["Validate source and attendance counts"],
+          }
+        : agent,
+  );
+  assert.throws(
+    () => discover(profiles, "evidence.verify", "test-run", "family-draft"),
+    /requester cannot access/,
+  );
 
   const started = startRun({ ...state, agents: profiles });
   const runId = started.run!.id;
   const collected = advanceEvidence(started, runId, 0);
   const checked = advanceEvidence(collected, runId, 1);
   assert.equal(checked.run!.trace.at(-1)!.agentId, "evidence-backup");
-  assert.match(checked.run!.trace.at(-1)!.detail, /Ranked ahead of Evidence Review/);
+  assert.match(
+    checked.run!.trace.at(-1)!.detail,
+    /Ranked ahead of Evidence Review/,
+  );
 
   const pending = reserveDraft(checked, runId, lease, Date.now());
   const approved = approveRun(commitDraft(pending, runId, lease, draft), runId);
-  assert.equal(approved.agents.find(({ id }) => id === "evidence-backup")!.reputation, 91);
-  assert.equal(approved.agents.find(({ id }) => id === "evidence-review")!.reputation, 60);
+  assert.equal(
+    approved.agents.find(({ id }) => id === "evidence-backup")!.reputation,
+    91,
+  );
+  assert.equal(
+    approved.agents.find(({ id }) => id === "evidence-review")!.reputation,
+    60,
+  );
 });
 
 test("stop wins against a late in-flight draft, and a stale step cannot rerun work", () => {
@@ -76,7 +111,10 @@ test("stop wins against a late in-flight draft, and a stale step cannot rerun wo
   const now = Date.now();
   assert.equal(advanceEvidence(state, runId, 1), state);
   const reserved = reserveDraft(state, runId, lease, now);
-  assert.equal(reserveDraft(reserved, runId, "second-lease", now + 1), reserved);
+  assert.equal(
+    reserveDraft(reserved, runId, "second-lease", now + 1),
+    reserved,
+  );
 
   const recovered = reserveDraft(reserved, runId, "new-lease", now + 13000);
   assert.equal(commitDraft(recovered, runId, lease, draft), recovered);
@@ -87,7 +125,10 @@ test("stop wins against a late in-flight draft, and a stale step cannot rerun wo
   assert.equal(stopped.run!.draft, null);
   assert.equal(commitDraft(stopped, runId, "new-lease", draft), stopped);
   assert.equal(approveRun(stopped, runId), stopped);
-  assert.equal(stopped.agents.find(({ id }) => id === "family-draft")!.completed, 0);
+  assert.equal(
+    stopped.agents.find(({ id }) => id === "family-draft")!.completed,
+    0,
+  );
 });
 
 test("the recovery drill rejects a mismatched result, reroutes and credits the backup", async () => {
@@ -99,24 +140,43 @@ test("the recovery drill rejects a mismatched result, reroutes and credits the b
   assert.equal(recovered.assignedAgents.evidence, "evidence-backup");
   assert.equal(recovered.run!.evidence!.daysAbsent, 4);
   assert.equal(recovered.run!.trace.at(-2)!.title, "Reviewer output rejected");
-  assert.match(recovered.run!.trace.at(-2)!.detail, /returned 5 absences.*shows 4.*60 → 45/);
+  assert.match(
+    recovered.run!.trace.at(-2)!.detail,
+    /returned 5 absences.*shows 4.*60 → 45/,
+  );
   assert.equal(recovered.run!.trace.at(-1)!.agentId, "evidence-backup");
   assert.equal(advanceEvidence(recovered, runId, 1), recovered);
 
   const pending = reserveDraft(recovered, runId, lease, Date.now());
-  const prepared = await prepareDraft(getRecord(recovered, recovered.run!.caseId), recovered.run!.evidence!);
+  const prepared = await prepareDraft(
+    getRecord(recovered, recovered.run!.caseId),
+    recovered.run!.evidence!,
+  );
   assert.match(prepared.body, /4 absences/);
-  const approved = approveRun(commitDraft(pending, runId, lease, prepared), runId);
+  const approved = approveRun(
+    commitDraft(pending, runId, lease, prepared),
+    runId,
+  );
   const primary = approved.agents.find(({ id }) => id === "evidence-review")!;
   const backup = approved.agents.find(({ id }) => id === "evidence-backup")!;
-  assert.deepEqual([primary.reputation, primary.completed, primary.rejected], [45, 0, 1]);
-  assert.deepEqual([backup.reputation, backup.completed, backup.rejected], [60, 1, 0]);
+  assert.deepEqual(
+    [primary.reputation, primary.completed, primary.rejected],
+    [45, 0, 1],
+  );
+  assert.deepEqual(
+    [backup.reputation, backup.completed, backup.rejected],
+    [60, 1, 0],
+  );
 });
 
 test("recovery stops before drafting when no backup is eligible", () => {
   const initial = initialWorkspace();
   const agents = initial.agents.filter(({ id }) => id !== "evidence-backup");
-  const started = startRun({ ...initial, agents }, undefined, "evidence-recovery");
+  const started = startRun(
+    { ...initial, agents },
+    undefined,
+    "evidence-recovery",
+  );
   const runId = started.run!.id;
   const stopped = advanceEvidence(advanceEvidence(started, runId, 0), runId, 1);
 
@@ -142,20 +202,33 @@ test("three defensive fixtures block and attribute reputation penalties only to 
   const fakeReviews = runScenario(impersonation, "fake-reviews");
   const final = runScenario(fakeReviews, "bad-work");
 
-  assert.deepEqual(final.scenarios.map((receipt) => [
-    receipt.type, receipt.outcome, receipt.reputationBefore, receipt.reputationAfter,
-  ]), [
-    ["impersonation", "blocked", 40, 28],
-    ["fake-reviews", "blocked", 40, 32],
-    ["bad-work", "blocked", 60, 45],
-  ]);
-  assert.equal(final.agents.find(({ id }) => id === "evidence-review")!.reputation, 60);
+  assert.deepEqual(
+    final.scenarios.map((receipt) => [
+      receipt.type,
+      receipt.outcome,
+      receipt.reputationBefore,
+      receipt.reputationAfter,
+    ]),
+    [
+      ["impersonation", "blocked", 40, 28],
+      ["fake-reviews", "blocked", 40, 32],
+      ["bad-work", "blocked", 60, 45],
+    ],
+  );
+  assert.equal(
+    final.agents.find(({ id }) => id === "evidence-review")!.reputation,
+    60,
+  );
   assert.equal(runScenario(final, "bad-work"), final);
   assert.equal(final.run, null);
 });
 
 test("endorsements cannot be applied after changing signed fields or without matched work", () => {
-  const claim = { workId: "job-a", agentId: "family-draft", reviewerId: "attendance-coordinator" };
+  const claim = {
+    workId: "job-a",
+    agentId: "family-draft",
+    reviewerId: "attendance-coordinator",
+  };
   const signed = signReview(claim);
   assert.equal(reviewAccepted(signed, [claim]), true);
   assert.equal(reviewAccepted(signed, []), false);
@@ -164,4 +237,30 @@ test("endorsements cannot be applied after changing signed fields or without mat
   assert.equal(reviewAccepted(replay, [{ ...claim, workId: "job-b" }]), false);
   const selfReview = signReview({ ...claim, reviewerId: "family-draft" });
   assert.equal(reviewAccepted(selfReview, [selfReview]), false);
+});
+
+test("ordinary reviewer window mismatch triggers independent backup validation", () => {
+  const start = startRun(initialWorkspace());
+  const id = start.run!.id;
+  const collected = advanceEvidence(start, id, 0);
+  const recovered = advanceEvidence(collected, id, 1, (agent, facts) =>
+    agent === "evidence-review" ? { ...facts, period: "wrong" } : facts,
+  );
+  assert.equal(recovered.assignedAgents.evidence, "evidence-backup");
+  assert.match(recovered.run!.trace.at(-2)!.detail, /period/);
+  const failed = advanceEvidence(collected, id, 1, (_, facts) => ({
+    ...facts,
+    period: "wrong",
+  }));
+  assert.equal(failed.run?.status, "stopped");
+  assert.equal(failed.run?.evidence, null);
+  const revoked = advanceEvidence(
+    {
+      ...collected,
+      agents: collected.agents.map((p) => ({ ...p, permissions: [] })),
+    },
+    id,
+    1,
+  );
+  assert.equal(revoked.run?.status, "stopped");
 });

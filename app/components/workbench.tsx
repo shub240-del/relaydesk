@@ -45,11 +45,12 @@ import type {
   WorkspaceAction,
 } from "../../lib/contracts";
 
-type View = "cases" | "agents" | "checks";
+type View = "history" | "cases" | "agents" | "checks";
 type RequestData = { workspace?: Workspace; error?: string };
 
 const navigation = [
   { id: "cases", label: "Attendance desk", icon: ClipboardList },
+  { id:"history",label:"Audit history",icon:Clock3 },
   { id: "agents", label: "Agent network", icon: Network },
   { id: "checks", label: "Safety checks", icon: ShieldCheck },
 ] as const satisfies readonly { id: View; label: string; icon: typeof ClipboardList }[];
@@ -92,7 +93,7 @@ const workflowStatuses = {
 } as const;
 
 async function requestWorkspace(command?: WorkspaceAction, signal?: AbortSignal): Promise<Workspace> {
-  const response = await fetch("/api/workspace", {
+  const response = await fetch(location.pathname === "/app" ? "/api/district" : "/api/workspace", {
     ...(command ? {
       method: "POST",
       body: JSON.stringify(command),
@@ -100,6 +101,7 @@ async function requestWorkspace(command?: WorkspaceAction, signal?: AbortSignal)
     } : { cache: "no-store" }),
     signal,
   });
+  if(response.status===401) location.replace("/sign-in");
   const data: RequestData = await response.json();
   if (!response.ok || !data.workspace) {
     throw new Error(data.error || "The workspace could not be loaded. Try again.");
@@ -128,7 +130,9 @@ function timeLabel(time: string) {
   return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(new Date(time));
 }
 
-export function Workbench() {
+export function Workbench({district,viewer=false}:{district?:string;viewer?:boolean}) {
+  const [rows,setRows]=useState("casey-morgan,20,4,2\njordan-lee,20,3,1\navery-patel,20,2,0")
+
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [view, setView] = useState<View>("cases");
   const [caseId, setCaseId] = useState<string>();
@@ -168,7 +172,7 @@ export function Workbench() {
     advanceRequest.current = controller;
     const timer = window.setTimeout(async () => {
       try {
-        const next = await requestWorkspace({ action: "advance", runId: run.id, step: run.step }, controller.signal);
+        const next = await requestWorkspace(undefined, controller.signal);
         if (!controller.signal.aborted) setWorkspace(next);
       } catch (failure) {
         if (!controller.signal.aborted) {
@@ -176,7 +180,7 @@ export function Workbench() {
           setAdvancePaused(true);
         }
       }
-    }, 1250);
+    }, 850);
 
     return () => {
       window.clearTimeout(timer);
@@ -196,6 +200,7 @@ export function Workbench() {
     try {
       const next = await requestWorkspace(action);
       setWorkspace(next);
+      if(action.action==="import")setCaseId(next.cases[0]?.id);
       if (action.action === "start") {
         setAdvancePaused(false);
         if (action.mode === "evidence-recovery" && next.run) {
@@ -223,7 +228,7 @@ export function Workbench() {
           <span><strong>Student Support</strong><small>School operations</small></span>
         </div>
         <nav className="navigation" aria-label="Workspace">
-          {navigation.map(({ id, label, icon: Icon }) => (
+          {navigation.filter(item=>!district||item.id!=="checks").map(({ id, label, icon: Icon }) => (
             <button key={id} className={view === id ? "nav-item current" : "nav-item"} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
               <Icon size={17} aria-hidden="true" />
               <span>{label}</span>
@@ -232,11 +237,11 @@ export function Workbench() {
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="sidebar-mode"><span className="green-dot" />Demo workspace</div>
-          <div className="user">
+          <div className="sidebar-mode"><span className="green-dot" />{district||"Demo workspace"}</div>
+          {!district&&<div className="user">
             <span className="avatar user-avatar">MC</span>
             <span><strong>Maya Chen</strong><small>Attendance coordinator</small></span>
-          </div>
+          </div>}
         </div>
       </aside>
 
@@ -245,7 +250,8 @@ export function Workbench() {
           <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} aria-hidden="true" /><strong>{navigation.find((item) => item.id === view)?.label}</strong></div>
           <div className="topbar-modes">
             <span className="storage-mode" title={workspace?.storage === "firestore" ? "Synthetic records in Firestore" : "Synthetic records in a demo session"}><span className="green-dot" />Sample data</span>
-            {view !== "cases" && run && controlsInUse && (
+            {district?<button className="text-button" onClick={async()=>{await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({logout:true})});location.replace("/sign-in")}}>Sign out</button>:<a className="text-button" href="/">Exit demo</a>}
+            {!viewer && view !== "cases" && run && controlsInUse && (
               <button className="button button-stop app-stop" disabled={Boolean(busy)} onClick={() => void command({ action: "stop", runId: run.id })}>
                 {busy === "stop" ? <LoaderCircle size={15} className="spin" /> : <CircleStop size={15} />}Stop workflow
               </button>
@@ -261,9 +267,20 @@ export function Workbench() {
             </div>
           )}
 
+          {view==="history" && <><PageHeading title="Audit history" description="Latest 80 events, newest first."/>
+          {workspace?.history.map((entry,i)=><article className="panel audit" key={i}><small>{new Date(entry.at).toLocaleString()} · Register v{entry.version} · {entry.actor}</small><h2>{entry.title}</h2><p>{entry.detail}</p></article>)}
+          {!workspace?.history.length&&<p>No activity yet.</p>}</>}
           {view === "cases" && (
             <>
               <PageHeading title="Attendance follow-up" description="Prepare a family check-in from verified attendance records." />
+              {workspace && <section className="panel inbox">
+              <div><strong>Case inbox · Register v{workspace.version}</strong>
+              {!viewer && (district?<details><summary>Import attendance</summary><label>Fictional ID, enrolled, absent, excused
+              <textarea rows={4} value={rows} onChange={e=>setRows(e.target.value)}/></label>
+              <button className="button button-primary" disabled={!!busy||controlsInUse} onClick={()=>command({action:"import",version:workspace.version,rows})}>Import register</button></details>:
+              <button className="text-button" disabled={!!busy||controlsInUse} onClick={()=>command({action:"import",version:workspace.version})}>Import fictional register</button>)}</div>
+              <div>{workspace.cases.map(item=><button key={item.id} disabled={controlsInUse||!!busy} aria-pressed={selected?.id===item.id} onClick={()=>setCaseId(item.id)}>{item.student} · {item.daysAbsent} absent</button>)}</div>
+              </section>}
               {selected && workspace ? (
                 <div className="case-layout">
                   <div className="case-primary">
@@ -283,19 +300,9 @@ export function Workbench() {
                             : <Status tone="attention">Follow-up ready</Status>}
                         </div>
                       </div>
-                      {workspace.cases.length > 1 && (
-                        <label className="case-selector">
-                          <ListFilter size={15} aria-hidden="true" />
-                          <span>Sample case</span>
-                          <select value={selected.id} disabled={controlsInUse || Boolean(busy)} onChange={(event) => setCaseId(event.target.value)}>
-                            {workspace.cases.map((item) => <option key={item.id} value={item.id}>{item.student}</option>)}
-                          </select>
-                          <ChevronDown size={15} aria-hidden="true" />
-                        </label>
-                      )}
                       <div className="case-actions">
                         <div className="case-action-note"><CalendarDays size={17} aria-hidden="true" /><span>{selected.period}</span></div>
-                        <div className="button-row">
+                        {!viewer&&<div className="button-row">
                           {activeRun?.status === "running" || activeRun?.status === "review" ? (
                             <button className="button button-stop" disabled={Boolean(busy)} onClick={() => void command({ action: "stop", runId: activeRun.id })}>
                               {busy === "stop" ? <LoaderCircle size={17} className="spin" /> : <CircleStop size={17} />}Stop workflow
@@ -314,7 +321,7 @@ export function Workbench() {
                           {activeRun?.status === "review" && activeRun.draft && (
                             <a className="button button-primary" href="#family-draft">Review draft <ArrowRight size={15} /></a>
                           )}
-                        </div>
+                        </div>}
                       </div>
                     </section>
 
@@ -332,7 +339,7 @@ export function Workbench() {
                         </div>
                         <div className="draft-actions">
                           <span><ShieldCheck size={17} aria-hidden="true" />Approval saves the draft here.</span>
-                          {activeRun.status === "review" && (
+                          {!viewer && activeRun.status === "review" && (
                             <button className="button button-primary" disabled={Boolean(busy)} onClick={() => void command({ action: "approve", runId: activeRun.id })}>
                               {busy === "approve" ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />}Approve draft
                             </button>
@@ -343,12 +350,12 @@ export function Workbench() {
                   </div>
                   <aside className="case-aside" aria-label="Attendance context">
                     <EvidencePanel selected={selected} run={activeRun} />
-                    <section className="panel safety-preview">
+                    {!district&&<section className="panel safety-preview">
                       <span className="safety-icon"><ShieldCheck size={20} /></span>
                       <h2>Safety checks</h2>
                       <p>See how the network handles identity, trust and work quality.</p>
                       <button className="text-button" onClick={() => setView("checks")}>Open safety checks <ArrowUpRight size={15} aria-hidden="true" /></button>
-                    </section>
+                    </section>}
                   </aside>
                 </div>
               ) : !error && (loading ? <LoadingPanel label="Loading attendance cases" /> : <div className="panel loading-panel">No attendance cases are available.</div>)}

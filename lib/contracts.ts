@@ -35,6 +35,7 @@ export interface TraceEvent {
 }
 
 export interface Evidence {
+  period: string;
   summary: string;
   source: string;
   daysAbsent: number;
@@ -77,6 +78,15 @@ export interface ScenarioResult {
 }
 
 export interface Workspace {
+  version: number;
+  history: {
+    actor: string;
+    title: string;
+    at: string;
+    version: number;
+    detail: string;
+  }[];
+
   cases: AttendanceCase[];
   agents: AgentProfile[];
   run: WorkflowRun | null;
@@ -87,6 +97,6 @@ export interface Workspace {
 
 export type WorkspaceAction =
   | { action: "start"; caseId?: string; mode?: WorkflowRun["mode"] }
-  | { action: "advance"; runId: string; step: number }
+  | { action: "import"; version: number; rows?: string }
   | { action: "stop" | "approve"; runId: string }
   | { action: "scenario"; scenario: Scenario };
