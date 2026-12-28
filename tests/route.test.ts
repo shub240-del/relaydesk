@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { updateWorkspace } from "../lib/store";
+import { startRun } from "../lib/workflow";
+import { processJob } from "../lib/worker";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
@@ -7,11 +11,13 @@ import type { Workspace, WorkspaceAction } from "../lib/contracts";
 const url = "http://localhost/api/workspace";
 
 async function action(cookie: string, body: WorkspaceAction) {
-  return POST(new NextRequest(url, {
-    method: "POST",
-    body: JSON.stringify(body),
-    headers: { Cookie: cookie, "Content-Type": "application/json" },
-  }));
+  return POST(
+    new NextRequest(url, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+    }),
+  );
 }
 
 async function workspace(response: Response): Promise<Workspace> {
@@ -25,7 +31,8 @@ test("workspace route isolates browser sessions and exposes a full approval flow
   delete process.env.FIREBASE_PROJECT_ID;
   delete process.env.GEMINI_API_KEY;
   context.after(() => {
-    if (oldProjectId !== undefined) process.env.FIREBASE_PROJECT_ID = oldProjectId;
+    if (oldProjectId !== undefined)
+      process.env.FIREBASE_PROJECT_ID = oldProjectId;
     if (oldKey !== undefined) process.env.GEMINI_API_KEY = oldKey;
   });
 
@@ -38,33 +45,53 @@ test("workspace route isolates browser sessions and exposes a full approval flow
   assert.notEqual(cookie, secondCookie);
   assert.equal((await workspace(first)).storage, "demo");
 
-  const started = await workspace(await action(cookie, { action: "start", caseId: "casey-morgan" }));
+  const session = createHash("sha256")
+    .update(cookie.split("=")[1])
+    .digest("hex");
+  const started = await updateWorkspace(session, (s) =>
+    startRun(s, "casey-morgan"),
+  );
   const runId = started.run!.id;
   assert.equal(started.run!.status, "running");
-  const other = await workspace(await GET(new NextRequest(url, { headers: { Cookie: secondCookie } })));
+  const other = await workspace(
+    await GET(new NextRequest(url, { headers: { Cookie: secondCookie } })),
+  );
   assert.equal(other.run, null);
 
-  for (const step of [0, 1, 2]) {
-    await workspace(await action(cookie, { action: "advance", runId, step }));
-  }
-  const approved = await workspace(await action(cookie, { action: "approve", runId }));
+  await processJob({ session, runId });
+  const approved = await workspace(
+    await action(cookie, { action: "approve", runId }),
+  );
   assert.equal(approved.run!.status, "approved");
-  assert.match(approved.run!.draft!.body, /4 absences out of the last 20 school days/);
-  assert.equal(approved.agents.find(({ id }) => id === "family-draft")!.reputation, 66);
+  assert.match(
+    approved.run!.draft!.body,
+    /4 absences out of the last 20 school days/,
+  );
+  assert.equal(
+    approved.agents.find(({ id }) => id === "family-draft")!.reputation,
+    66,
+  );
 });
 
 test("workspace route rejects invalid payloads before making changes", async () => {
-  const malformed = await POST(new NextRequest(url, {
-    method: "POST",
-    body: "{",
-    headers: { "Content-Type": "application/json" },
-  }));
+  const malformed = await POST(
+    new NextRequest(url, {
+      method: "POST",
+      body: "{",
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
   assert.equal(malformed.status, 400);
 
-  const crossSite = await POST(new NextRequest(url, {
-    method: "POST",
-    body: '{"action":"start"}',
-    headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "cross-site" },
-  }));
+  const crossSite = await POST(
+    new NextRequest(url, {
+      method: "POST",
+      body: '{"action":"start"}',
+      headers: {
+        "Content-Type": "application/json",
+        "Sec-Fetch-Site": "cross-site",
+      },
+    }),
+  );
   assert.equal(crossSite.status, 403);
 });

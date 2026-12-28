@@ -3,6 +3,6 @@
     "rules": "firestore.rules"
   },
   "emulators": {
-    "firestore": { "port": 8080 }
+    "auth": { "port": 9099 }, "firestore": { "port": 8080 }
   }
 }

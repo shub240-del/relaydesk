@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "app/api/queue/route.ts": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "relaydesk-pilot" }
+      ]
+    }
+  }
+}
