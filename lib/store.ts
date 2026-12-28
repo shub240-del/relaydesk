@@ -1,6 +1,6 @@
 import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import { BlobError, BlobPreconditionFailedError, get, put } from "@vercel/blob";
+import { BlobError, BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from "@vercel/blob";
 import type { Workspace } from "./contracts";
 import { configuredDraftMode } from "./draft";
 import { initialWorkspace, WorkflowError, type WorkspaceState } from "./workflow";
@@ -47,14 +47,18 @@ async function readHostedDemo(path: string) {
   const stored = await get(path, { access: "private", useCache: false });
   if (stored?.statusCode !== 200) return null;
   const entry = await new Response(stored.stream).json() as MemoryEntry;
-  const state = entry.expiresAt > Date.now() ? entry.value : initialWorkspace();
-  return { state, etag: stored.blob.etag };
+  return entry.expiresAt > Date.now() ? entry.value : initialWorkspace();
 }
 
 async function updateHostedDemo(path: string, mutate: (state: WorkspaceState) => WorkspaceState) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const snapshot = await readHostedDemo(path);
-    const before = snapshot?.state ?? initialWorkspace();
+    const metadata = await head(path).catch((error: unknown) => {
+      if (error instanceof BlobNotFoundError) return null;
+      throw error;
+    });
+    const snapshot = metadata ? await readHostedDemo(path) : null;
+    if (metadata && !snapshot) continue;
+    const before = snapshot ?? initialWorkspace();
     const state = mutate(before);
     if (state === before) return state;
 
@@ -64,12 +68,12 @@ async function updateHostedDemo(path: string, mutate: (state: WorkspaceState) =>
         access: "private",
         contentType: "application/json",
         ttlDays: 1,
-        ...(snapshot ? { ifMatch: snapshot.etag } : { allowOverwrite: false }),
+        ...(metadata ? { ifMatch: metadata.etag } : { allowOverwrite: false }),
       });
       return state;
     } catch (error) {
       if (error instanceof BlobPreconditionFailedError) continue;
-      if (!snapshot && error instanceof BlobError && await readHostedDemo(path)) continue;
+      if (!metadata && error instanceof BlobError && await readHostedDemo(path)) continue;
       throw error;
     }
   }
@@ -93,7 +97,7 @@ export async function readWorkspace(session: string): Promise<WorkspaceState> {
   const db = configuredFirestore();
   if (!db) {
     if (hasHostedDemoStore()) {
-      return (await readHostedDemo(`relaydesk/${session}.json`))?.state ?? initialWorkspace();
+      return (await readHostedDemo(`relaydesk/${session}.json`)) ?? initialWorkspace();
     }
     return readMemory(session);
   }
