@@ -196,7 +196,13 @@ export function Workbench() {
     try {
       const next = await requestWorkspace(action);
       setWorkspace(next);
-      if (action.action === "start") setAdvancePaused(false);
+      if (action.action === "start") {
+        setAdvancePaused(false);
+        if (action.mode === "evidence-recovery" && next.run) {
+          setCaseId(next.run.caseId);
+          setView("cases");
+        }
+      }
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -374,6 +380,15 @@ export function Workbench() {
                 <>
                   {run?.status === "running" && <div className="notice"><Activity size={17} /><span>Finish or stop the active workflow before running a safety check.</span><button className="text-button" onClick={() => setView("cases")}><ArrowLeft size={15} />Attendance desk</button></div>}
                   <div className="checks-list">
+                    <article className="panel scenario-panel">
+                      <div className="scenario-top">
+                        <span className="safety-icon"><RotateCcw size={21} aria-hidden="true" /></span>
+                        <div><h2>Evidence recovery drill</h2><p>Watch the case reject a simulated attendance mismatch and find a verified backup.</p></div>
+                        <button className="button button-primary" disabled={Boolean(busy) || controlsInUse} onClick={() => void command({ action: "start", caseId: selected?.id, mode: "evidence-recovery" })}>
+                          {busy === "start" ? <LoaderCircle size={16} className="spin" /> : <Play size={15} />}Run recovery drill
+                        </button>
+                      </div>
+                    </article>
                     {scenarios.map((scenario) => {
                       const result = [...workspace.scenarios].reverse().find((item) => item.type === scenario.id);
                       return <ScenarioCard key={scenario.id} scenario={scenario} result={result} pending={busy === scenario.id} disabled={Boolean(busy) || run?.status === "running"} onRun={() => void command({ action: "scenario", scenario: scenario.id })} />;
@@ -403,7 +418,7 @@ function Workflow({ run, agents, onNetwork }: { run: WorkflowRun | null | undefi
   return (
     <section className="panel workflow-panel" aria-labelledby="workflow-heading">
       <div className="section-heading">
-        <div><h2 id="workflow-heading">Agent workflow</h2><p>Three agents prepare one evidence-backed draft.</p></div>
+        <div><h2 id="workflow-heading">Agent workflow</h2><p>{run?.mode === "evidence-recovery" ? "Recovery drill using a simulated reviewer mismatch." : "Three agents prepare one evidence-backed draft."}</p></div>
         <button className="text-button quiet-link" onClick={onNetwork}>View network <ArrowUpRight size={15} aria-hidden="true" /></button>
       </div>
       <ol className="timeline">

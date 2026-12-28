@@ -52,6 +52,7 @@ export interface Draft {
 export interface WorkflowRun {
   id: string;
   caseId: string;
+  mode?: "evidence-recovery";
   status: "running" | "review" | "stopped" | "approved";
   step: number;
   trace: TraceEvent[];
@@ -85,7 +86,7 @@ export interface Workspace {
 }
 
 export type WorkspaceAction =
-  | { action: "start"; caseId?: string }
+  | { action: "start"; caseId?: string; mode?: WorkflowRun["mode"] }
   | { action: "advance"; runId: string; step: number }
   | { action: "stop" | "approve"; runId: string }
   | { action: "scenario"; scenario: Scenario };

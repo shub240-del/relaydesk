@@ -20,6 +20,10 @@ Open [localhost:3000](http://localhost:3000). The local demo runs with synthetic
 3. Open **Safety checks** and run **Impersonation**, **Fabricated reviews** and **Bad work**. Each test uses a fixed fictional scenario and displays the attempted action, gate decision and reputation impact. Run them in any order.
 4. Start another workflow and select **Stop workflow** while it is active. Reload the page to verify that the same workspace shows it stopped. A stale step cannot commit after the stop.
 
+### Evidence recovery drill
+
+Open **Safety checks → Run recovery drill**. The preview uses a simulated mismatch to exercise the live case workflow. The activity log shows the rejected count, the responsible reviewer's reputation change and why another registered reviewer took over. The family draft uses the confirmed register count. Approval credits the agents that completed the handoffs. The workflow stops if no eligible backup is available.
+
 ## Optional integrations
 
 Copy `.env.example` to `.env.local`, set the relevant credentials and restart Next.js.

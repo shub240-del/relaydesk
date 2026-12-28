@@ -13,6 +13,7 @@ import { cases, operationalProfiles, scenarioProfiles } from "./demo-data";
 import {
   coordinatorId,
   discover,
+  findPartner,
   reviewAccepted,
   signReview,
   validateFabricatedReviewFixture,
@@ -69,7 +70,7 @@ function withEvents(run: WorkflowRun, ...events: TraceEvent[]): WorkflowRun {
   return { ...run, trace: [...run.trace, ...events] };
 }
 
-export function startRun(state: WorkspaceState, caseId?: string): WorkspaceState {
+export function startRun(state: WorkspaceState, caseId?: string, mode?: WorkflowRun["mode"]): WorkspaceState {
   if (state.run?.status === "running" || state.run?.status === "review") {
     throw new WorkflowError("Review or stop the current run before starting another.");
   }
@@ -82,9 +83,12 @@ export function startRun(state: WorkspaceState, caseId?: string): WorkspaceState
     run: {
       id: randomUUID(),
       caseId: record.id,
+      ...(mode ? { mode } : {}),
       status: "running",
       step: 0,
-      trace: [event(null, "Run started", "The coordinator requested an attendance follow-up packet.", "info")],
+      trace: [event(null, "Run started", mode === "evidence-recovery"
+        ? "The coordinator started a recovery drill with fictional records and a simulated reviewer mismatch."
+        : "The coordinator requested an attendance follow-up packet.", "info")],
       evidence: null,
       draft: null,
       startedAt: new Date().toISOString(),
@@ -104,6 +108,10 @@ function sourceEvidence(record: AttendanceCase): Evidence {
     attendanceRate: Math.round((1 - daysAbsent / daysEnrolled) * 1000) / 10,
     summary: `${daysAbsent} absences in ${daysEnrolled} school days. ${daysExcused} recorded as excused.`,
   };
+}
+
+function mismatchedEvidence(record: AttendanceCase): Evidence {
+  return sourceEvidence({ ...record, daysAbsent: record.daysAbsent + 1 });
 }
 
 export function evidenceMatches(claim: Evidence, record: AttendanceCase): boolean {
@@ -154,25 +162,66 @@ export function advanceEvidence(
 
   const intake = state.assignedAgents.intake;
   if (!intake) throw new WorkflowError("The intake agent was not assigned.", 500);
-  const { selected: reviewer, reason } = discover(state.agents, "evidence.verify", run.id, intake);
+  const partner = discover(state.agents, "evidence.verify", run.id, intake);
   if (!run.evidence || !evidenceMatches(run.evidence, record)) {
     return {
       ...state,
       run: withEvents(
         { ...run, status: "stopped", evidence: null },
-        event(reviewer.id, "Evidence rejected", "The proposed evidence did not match the source record.", "blocked"),
+        event(intake, "Evidence rejected", "The intake evidence did not match the source record.", "blocked"),
       ),
     };
   }
 
+  if (run.mode === "evidence-recovery") return recoverEvidence(state, run, record, intake, partner);
+
   return {
     ...state,
-    assignedAgents: { ...state.assignedAgents, evidence: reviewer.id },
+    assignedAgents: { ...state.assignedAgents, evidence: partner.selected.id },
     run: withEvents(
       { ...run, step: 2 },
-      event(reviewer.id, "Evidence verified",
-        `${reason} The source, date window and counts matched the register.`, "success"),
+      event(partner.selected.id, "Evidence verified",
+        `${partner.reason} The source, date window and counts matched the register.`, "success"),
     ),
+  };
+}
+
+function recoverEvidence(
+  state: WorkspaceState,
+  run: WorkflowRun,
+  record: AttendanceCase,
+  intakeId: string,
+  primary: ReturnType<typeof discover>,
+): WorkspaceState {
+  const proposed = mismatchedEvidence(record);
+  if (evidenceMatches(proposed, record)) {
+    throw new WorkflowError("The recovery drill did not reject the mismatched evidence.", 500);
+  }
+
+  const reputation = Math.max(0, primary.selected.reputation - 15);
+  const agents = state.agents.map((agent) => agent.id === primary.selected.id
+    ? { ...agent, reputation, rejected: agent.rejected + 1 }
+    : agent);
+  const rejected = event(primary.selected.id, "Reviewer output rejected",
+    `${primary.reason} The simulation returned ${proposed.daysAbsent} absences. The register shows ${record.daysAbsent}. Trust ${primary.selected.reputation} → ${reputation}.`, "blocked");
+  const fallback = findPartner(agents, "evidence.verify", run.id, intakeId, primary.selected.id);
+  if (!fallback) {
+    return {
+      ...state,
+      agents,
+      run: withEvents({ ...run, status: "stopped", evidence: null }, rejected,
+        event(null, "No eligible backup", "The coordinator must resolve this case. No draft was created.", "blocked")),
+    };
+  }
+
+  const evidence = sourceEvidence(record);
+  return {
+    ...state,
+    agents,
+    assignedAgents: { ...state.assignedAgents, evidence: fallback.selected.id },
+    run: withEvents({ ...run, step: 2, evidence }, rejected,
+      event(fallback.selected.id, "Evidence verified by backup",
+        `${fallback.reason} The original reviewer was excluded from this handoff. The backup confirmed ${evidence.daysAbsent} absences against ${evidence.source}.`, "success")),
   };
 }
 
@@ -304,7 +353,7 @@ export function runScenario(state: WorkspaceState, scenario: Scenario): Workspac
   } else if (scenario === "fake-reviews") {
     blocked = validateFabricatedReviewFixture(metadata.agentId);
   } else {
-    const incorrectClaim = sourceEvidence({ ...record, daysAbsent: record.daysAbsent + 1 });
+    const incorrectClaim = mismatchedEvidence(record);
     blocked = !evidenceMatches(incorrectClaim, record);
   }
 

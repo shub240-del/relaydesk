@@ -48,12 +48,13 @@ function signFields(actorId: string, fields: SignedFields): Buffer {
   return sign(null, signedBytes([actorId, ...fields]), registered.privateKey);
 }
 
-export function discover(
+export function findPartner(
   profiles: AgentProfile[],
   capability: Capability,
   runId: string,
   requesterId: string,
-): { selected: AgentProfile; reason: string } {
+  excludedAgentId?: string,
+): { selected: AgentProfile; reason: string } | null {
   const required = capabilityPermissions[capability];
   const requester = operationalDirectory.get(requesterId);
   const mayRequest = required.request
@@ -62,7 +63,8 @@ export function discover(
   if (!mayRequest) throw new Error("This requester cannot access the capability");
 
   const fields = ["discovery", runId, requesterId, capability];
-  const matching = profiles.filter((profile) => profile.capability === capability);
+  const matching = profiles.filter((profile) =>
+    profile.capability === capability && profile.id !== excludedAgentId);
   const eligible = matching.filter((profile) => {
     const registration = operationalDirectory.get(profile.id);
     return profile.verified && registration?.capability === capability &&
@@ -71,7 +73,7 @@ export function discover(
   }).sort((a, b) => b.reputation - a.reputation || a.id.localeCompare(b.id));
 
   const [selected, next] = eligible;
-  if (!selected) throw new Error("No registered agent can fulfil this capability");
+  if (!selected) return null;
   const ranked = next
     ? ` Ranked ahead of ${next.name} (${next.reputation} trust).`
     : "";
@@ -84,6 +86,17 @@ export function discover(
     selected,
     reason: `${selected.name} (${selected.reputation} trust) matched ${capability}, passed signature verification and had the required permission.${ranked}${exclusion}`,
   };
+}
+
+export function discover(
+  profiles: AgentProfile[],
+  capability: Capability,
+  runId: string,
+  requesterId: string,
+) {
+  const partner = findPartner(profiles, capability, runId, requesterId);
+  if (!partner) throw new Error("No registered agent can fulfil this capability");
+  return partner;
 }
 
 export function validateImpersonationFixture(): boolean {
