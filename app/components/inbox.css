@@ -1,0 +1,438 @@
+.app-shell {
+  display: block;
+}
+.app-shell .sidebar {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 4vw;
+  background: #1e3b30;
+  padding: 14px 3%;
+}
+.sidebar .brand {
+  margin: 0;
+  font-size: 24px;
+}
+.sidebar .navigation {
+  display: flex;
+}
+.sidebar .nav-item {
+  min-height: 38px;
+  gap: 7px;
+}
+.sidebar .nav-item.current,
+.sidebar .nav-item:hover {
+  background: #ffffff19;
+}
+.topbar-modes {
+  margin-left: auto;
+  gap: 14px;
+}
+.topbar-modes .text-button {
+  color: var(--surface);
+}
+.topbar-modes .storage-mode {
+  background: transparent;
+  color: #e4e9e3;
+  border-color: #ffffff30;
+}
+.content:has(.desk) {
+  max-width: 1550px;
+  padding: 0 2.5% 0 0;
+}
+.desk {
+  display: grid;
+  grid-template-columns: clamp(240px, 21vw, 315px) minmax(0, 1fr);
+  gap: 2.4vw;
+  align-items: start;
+}
+.queue {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 28px 16px;
+  min-height: calc(100dvh - 66px);
+}
+.queue-head,
+.register {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+}
+.queue h1 {
+  font-size: 23px;
+}
+.queue-head span {
+  font-size: 12px;
+  background: #e9ede6;
+  color: var(--green);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-weight: 700;
+}
+.register {
+  justify-content: space-between;
+  margin: 10px 0 18px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.queue-list {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 16px;
+}
+.queue-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+  gap: 7px 4px;
+  padding: 16px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  color: var(--rail);
+  border-radius: 9px;
+  font-size: 14px;
+  opacity: 1;
+}
+.queue-list button:not(:disabled):hover {
+  background: var(--canvas);
+}
+.queue-list button[aria-pressed="true"] {
+  background: #edf2eb;
+  border-color: #ccdbcb;
+  box-shadow: inset 3px 0 var(--green);
+}
+.queue-list button strong {
+  grid-column: 1/-1;
+}
+.queue-list button span {
+  grid-row: 2;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.queue-list small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--secondary);
+  grid-column: 2;
+  grid-row: 2;
+}
+.queue-list small:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9fa89c;
+}
+.queue-list small.review:before {
+  background: var(--accent);
+}
+.queue-list small.approved:before {
+  background: var(--green);
+}
+.queue-list small.running:before {
+  background: #b77d30;
+}
+.queue > .button {
+  width: 100%;
+}
+.desk .case-layout {
+  padding: 28px 0;
+  grid-template-columns: minmax(0, 1.7fr) minmax(285px, 1fr);
+  gap: 18px;
+  grid-template-rows: auto auto 1fr;
+}
+.case-layout .case-panel {
+  grid-column: 1/-1;
+  grid-row: 1;
+}
+.case-layout .work-stack {
+  grid-row: 2/4;
+  grid-column: 1;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.case-layout .evidence-panel {
+  grid-row: 2;
+  grid-column: 2;
+}
+.case-layout .safety-preview {
+  grid-column: 2;
+  grid-row: 3;
+}
+.case-layout .case-actions {
+  margin-top: 15px;
+  padding-top: 13px;
+}
+.case-layout .draft-letter p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.case-layout .draft-actions {
+  padding-top: 6px;
+}
+.case-layout .button {
+  min-height: 42px;
+  font-size: 13px;
+}
+.case-layout .source-footer {
+  font-size: 12px;
+  padding: 14px 0;
+}
+.case-layout .source-verified {
+  font-size: 12px;
+}
+.case-layout .source-note p {
+  font-size: 13px;
+}
+.case-layout .draft-panel {
+  scroll-margin-top: 12px;
+}
+.case-layout .draft-actions > span {
+  font-size: 12px;
+}
+.panel.audit {
+  padding: 18px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.panel.audit h2 {
+  font-size: 17px;
+  margin: 6px 0;
+}
+.panel.audit p,
+.panel.audit small {
+  font-size: 13px;
+}
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: #14292088;
+  z-index: 5;
+}
+.import-box {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, 92%);
+  max-height: 90dvh;
+  overflow: auto;
+  z-index: 6;
+  padding: 26px;
+}
+.import-box p,
+.import-box label {
+  display: block;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 14px 0;
+}
+.import-box [role="alert"] {
+  color: var(--accent);
+}
+.import-box .text-button {
+  position: absolute;
+  top: 24px;
+  right: 22px;
+}
+@media (max-width: 1100px) {
+  .app-shell .sidebar {
+    gap: 18px;
+  }
+  .sidebar .nav-item {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  .desk .case-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .case-layout .case-panel,
+  .case-layout .work-stack,
+  .case-layout .safety-preview,
+  .case-layout .evidence-panel {
+    grid-area: auto;
+    order: initial;
+  }
+  .case-layout .evidence-panel {
+    order: 0;
+  }
+  .case-layout .case-panel {
+    order: -1;
+  }
+}
+@media (max-width: 940px) {
+  .app-shell .sidebar {
+    flex-wrap: wrap;
+    padding: 12px 3% 0;
+    gap: 10px;
+  }
+  .sidebar .navigation {
+    order: 3;
+    width: 100%;
+    justify-content: space-around;
+  }
+  .sidebar .nav-item {
+    flex: 1;
+    justify-content: center;
+    border-radius: 8px 8px 0 0;
+  }
+  .case-layout .case-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 760px) {
+  .content:has(.desk) {
+    padding: 0;
+  }
+  .desk {
+    display: block;
+  }
+  .queue {
+    min-height: 0;
+    padding: 15px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 5px;
+  }
+  .queue h1 {
+    font-size: 19px;
+  }
+  .queue-head,
+  .register {
+    padding: 0;
+    margin: 0;
+    gap: 6px;
+  }
+  .register {
+    font-size: 11px;
+    justify-content: start;
+  }
+  .register span:last-child {
+    display: none;
+  }
+  .queue > .button {
+    grid-column: 2;
+    grid-row: 1/3;
+    padding: 8px;
+    font-size: 11px;
+    min-height: 40px;
+  }
+  .queue-list {
+    grid-column: 1/-1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 6px 0 0;
+  }
+  .queue-list:empty {
+    display: none;
+  }
+  .queue-list button {
+    display: flex;
+    flex-direction: column;
+    padding: 9px 6px;
+    gap: 5px;
+    font-size: 12px;
+    border-color: var(--line);
+  }
+  .queue-list button span,
+  .queue-list small {
+    font-size: 10px;
+  }
+  .desk .case-layout {
+    padding: 13px;
+  }
+  .draft-panel .draft-actions {
+    padding: 8px 0;
+  }
+  .sidebar .nav-item {
+    padding: 6px 2px;
+    font-size: 11px;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    min-height: 52px;
+  }
+  .sidebar .brand {
+    font-size: 20px;
+    gap: 5px;
+  }
+  .sidebar .topbar-modes {
+    gap: 9px;
+  }
+  .topbar-modes .storage-mode {
+    font-size: 10px;
+    max-width: 115px;
+    overflow-wrap: anywhere;
+  }
+  .case-layout .case-actions {
+    gap: 10px;
+  }
+  .case-layout .button-row {
+    width: 100%;
+    display: flex;
+  }
+  .case-layout .button-row > * {
+    flex: 1;
+  }
+  .case-layout .button {
+    min-height: 44px;
+  }
+  .case-layout .case-top {
+    align-items: center;
+  }
+  .case-meta svg {
+    display: none;
+  }
+  .case-layout .draft-actions {
+    align-items: center;
+    flex-direction: row;
+  }
+}
+.sidebar .storage-mode {
+  max-width: min(20vw, 260px);
+  overflow-wrap: anywhere;
+}
+.sidebar .topbar-modes {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .sidebar .topbar-modes {
+    max-width: 100%;
+  }
+  .sidebar .storage-mode {
+    max-width: 125px;
+  }
+  .queue-list button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.outcome,
+.queue-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--green-soft);
+  color: #324c3a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.outcome {
+  margin-top: 14px;
+}
+.queue-note {
+  grid-column: 1/-1;
+  margin: 6px 0;
+  font-size: 12px;
+}

@@ -8,9 +8,12 @@ export async function POST(req: NextRequest) {
   )
     return new Response(null, { status: 403 });
   try {
-    const { email, password, logout } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new WorkflowError("Invalid sign-in request.", 400);
+    const { email, password, logout } = body;
     const result = NextResponse.json({ ok: true });
-    if (logout) {
+    if (logout === true) {
       result.cookies.delete(staffCookie);
       return result;
     }
@@ -25,6 +28,9 @@ export async function POST(req: NextRequest) {
     if (
       typeof email !== "string" ||
       typeof password !== "string" ||
+      !email.trim() ||
+      email.length > 320 ||
+      !password ||
       password.length > 4096
     )
       throw new WorkflowError("Enter your district email and password.", 400);
@@ -40,8 +46,14 @@ export async function POST(req: NextRequest) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, returnSecureToken: true }),
         cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       },
     );
+    if (res.status >= 500 || res.status === 429)
+      throw new WorkflowError(
+        "Sign-in temporarily unavailable. Try again later.",
+        503,
+      );
     if (!res.ok)
       throw new WorkflowError("Check your district email and password.", 401);
     const { idToken } = await res.json();

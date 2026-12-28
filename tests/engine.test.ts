@@ -264,3 +264,31 @@ test("ordinary reviewer window mismatch triggers independent backup validation",
   );
   assert.equal(revoked.run?.status, "stopped");
 });
+
+test("an expired lease cannot commit even before another worker claims it", () => {
+  const { state, runId } = evidenceReady();
+  const expired = reserveDraft(state, runId, lease, Date.now() - 13000);
+  assert.equal(commitDraft(expired, runId, lease, draft), expired);
+});
+
+test("a changed register cannot award approval credit", () => {
+  const { state, runId } = evidenceReady();
+  const pending = commitDraft(
+    reserveDraft(state, runId, lease, Date.now()),
+    runId,
+    lease,
+    draft,
+  );
+  const cases = pending.cases.map((c) => ({
+    ...c,
+    source: "different register",
+  }));
+  assert.throws(
+    () => approveRun({ ...pending, cases }, runId),
+    /source changed/,
+  );
+  assert.equal(
+    pending.agents.reduce((n, a) => n + a.completed, 0),
+    0,
+  );
+});

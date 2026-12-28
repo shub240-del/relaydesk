@@ -201,47 +201,53 @@ export async function updateWorkspace(
   session: string,
   change: (state: WorkspaceState) => WorkspaceState,
   actor = "worker",
+  coordinatorUid?: string,
 ) {
-  return persist(session, (before) => {
-    const after = change(before);
-    if (before === after) return before;
-    const at = new Date().toISOString();
-    const events =
-      after.run?.trace.slice(
-        before.run?.id === after.run?.id ? before.run?.trace.length : 0,
-      ) ?? [];
-    const entries = events.map((e) => ({
-      title: e.title,
-      at: e.at,
-      detail: after.run!.caseId + " · " + e.detail,
-      actor: e.agentId || actor,
-      version: after.version,
-    }));
-    if (after.version !== before.version)
-      entries.push({
-        actor,
-        title: "Register imported",
-        detail: after.cases.length + " attendance records",
-        at,
+  return persist(
+    session,
+    (before) => {
+      const after = change(before);
+      if (before === after) return before;
+      const at = new Date().toISOString();
+      const events =
+        after.run?.trace.slice(
+          before.run?.id === after.run?.id ? before.run?.trace.length : 0,
+        ) ?? [];
+      const entries = events.map((e) => ({
+        title: e.title,
+        at: e.at,
+        detail: after.run!.caseId + " · " + e.detail,
+        actor: e.agentId || actor,
         version: after.version,
-      });
-    if (after.scenarios.length !== before.scenarios.length)
-      entries.push({
-        actor,
-        title: after.scenarios.at(-1)!.title,
-        detail: "Safety check blocked",
-        at,
-        version: after.version,
-      });
-    return {
-      ...after,
-      history: [...entries.reverse(), ...before.history].slice(0, 80),
-    };
-  });
+      }));
+      if (after.version !== before.version)
+        entries.push({
+          actor,
+          title: "Register imported",
+          detail: after.cases.length + " attendance records",
+          at,
+          version: after.version,
+        });
+      if (after.scenarios.length !== before.scenarios.length)
+        entries.push({
+          actor,
+          title: after.scenarios.at(-1)!.title,
+          detail: "Safety check blocked",
+          at,
+          version: after.version,
+        });
+      return {
+        ...after,
+        history: [...entries.reverse(), ...before.history].slice(0, 80),
+      };
+    },
+    coordinatorUid,
+  );
 }
 async function persist(
   session: string,
   mutate: (state: WorkspaceState) => WorkspaceState,
+  coordinatorUid?: string,
 ): Promise<WorkspaceState> {
   const db = storeFor(session);
   if (!db) {
@@ -255,6 +261,17 @@ async function persist(
 
   const ref = document(db, session);
   return db.runTransaction(async (transaction) => {
+    if (coordinatorUid) {
+      const member = (
+        await transaction.get(db.collection("memberships").doc(coordinatorUid))
+      ).data();
+      if (
+        member?.active !== true ||
+        member.role !== "coordinator" ||
+        "district-" + member.district !== session
+      )
+        throw new WorkflowError("District access changed.", 403);
+    }
     const snapshot = await transaction.get(ref);
     const before = snapshotState(session, snapshot.data());
     const after = mutate(before);
@@ -303,6 +320,7 @@ export function presentWorkspace(state: WorkspaceState): Workspace {
     cases,
     agents,
     run,
+    previousRuns: state.previousRuns ?? {},
     scenarios,
     version: state.version,
     history: state.history,
