@@ -16,7 +16,7 @@ The three agents publish capabilities, ownership and permissions. The workflow r
 
 ## Business and scope
 
-The district director of student services is the first buyer and the attendance coordinator is the daily user. Pitch an annual license sized by schools to existing district or edtech customers. Test the idea with a one-school pilot measuring median preparation time, factual correction rate and trace coverage. Dumroo Analytics AI could supply an authorized attendance signal and Parent Genie could be a downstream handoff after district approval. The demo uses synthetic records. Live integrations, third-party onboarding, district sign-in and outbound sending were deferred to focus on end-to-end verification.
+The district director of student services is the first buyer and the attendance coordinator is the daily user. Pitch an annual license sized by schools to existing district or edtech customers. Test the idea with a one-school pilot measuring median preparation time, factual correction rate and trace coverage. Dumroo Analytics AI could supply an authorized attendance signal and Parent Genie could be a downstream handoff after district approval. The demo uses synthetic records. District sign-in requires a configured Firebase project. Live roster integrations, external agents and outbound sending remain out of scope for the synthetic demo.
 
 ## AI log
 
