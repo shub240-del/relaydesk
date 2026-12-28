@@ -121,23 +121,25 @@ const workflowStatuses = {
 } as const;
 
 async function requestWorkspace(
+  context: string | undefined,
   command?: WorkspaceAction,
   signal?: AbortSignal,
 ): Promise<Workspace> {
-  const response = await fetch(
-    location.pathname === "/app" ? "/api/district" : "/api/workspace",
-    {
-      ...(command
-        ? {
-            method: "POST",
-            body: JSON.stringify(command),
-            headers: { "Content-Type": "application/json" },
-          }
-        : { cache: "no-store" }),
-      signal,
+  const response = await fetch(context ? "/api/district" : "/api/workspace", {
+    ...(command
+      ? {
+          method: "POST",
+          body: JSON.stringify(command),
+        }
+      : { cache: "no-store" }),
+    headers: {
+      ...(context ? { "X-Relaydesk-Context": context } : {}),
+      ...(command ? { "Content-Type": "application/json" } : {}),
     },
-  );
-  if (response.status === 401) location.replace("/sign-in");
+    signal,
+  });
+  if (context && (response.status === 401 || response.status === 403))
+    location.replace("/sign-in");
   const data: RequestData = await response.json();
   if (!response.ok || !data.workspace) {
     throw new Error(
@@ -190,11 +192,16 @@ function timeLabel(time: string) {
 
 export function Workbench({
   district,
+  uid,
   viewer = false,
 }: {
   district?: string;
+  uid?: string;
   viewer?: boolean;
 }) {
+  const context = district
+    ? [uid, district, viewer ? "viewer" : "coordinator"].join(":")
+    : undefined;
   const [importOpen, setImportOpen] = useState(false);
   const [rows, setRows] = useState(
     "casey-morgan,20,4,2\njordan-lee,20,3,1\navery-patel,20,2,0",
@@ -206,27 +213,30 @@ export function Workbench({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [advancePaused, setAdvancePaused] = useState(false);
+
   const advanceRequest = useRef<AbortController | null>(null);
   const run = workspace?.run;
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError("");
-    try {
-      const next = await requestWorkspace(undefined, signal);
-      if (!signal?.aborted) {
-        setWorkspace(next);
-        setCaseId(
-          (previous) => previous || next.run?.caseId || next.cases[0]?.id,
-        );
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const next = await requestWorkspace(context, undefined, signal);
+        if (!signal?.aborted) {
+          setWorkspace(next);
+          setCaseId(
+            (previous) => previous || next.run?.caseId || next.cases[0]?.id,
+          );
+        }
+      } catch (failure) {
+        if (!signal?.aborted) setError(errorMessage(failure));
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-    } catch (failure) {
-      if (!signal?.aborted) setError(errorMessage(failure));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
+    },
+    [context],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -235,46 +245,69 @@ export function Workbench({
   }, [load]);
 
   useEffect(() => {
-    if (!run || run.status !== "running" || advancePaused) return;
-
+    if (!workspace || busy || loading || importOpen) return;
+    // Do not let background reads overwrite a decision or replace a register being edited.
     const controller = new AbortController();
     advanceRequest.current = controller;
-    const timer = window.setTimeout(async () => {
+    let pending = false;
+    let timer: number;
+    const refresh = async () => {
+      if (pending || controller.signal.aborted || document.hidden) return;
+      pending = true;
       try {
-        const next = await requestWorkspace(undefined, controller.signal);
-        if (!controller.signal.aborted) setWorkspace(next);
-      } catch (failure) {
+        const next = await requestWorkspace(
+          context,
+          undefined,
+          controller.signal,
+        );
         if (!controller.signal.aborted) {
-          setError(errorMessage(failure));
-          setAdvancePaused(true);
+          setWorkspace(next);
+          setError((current) => (current === syncError ? "" : current));
         }
+      } catch {
+        if (!controller.signal.aborted) {
+          setError(syncError);
+          timer = window.setTimeout(refresh, 3000);
+        }
+      } finally {
+        pending = false;
       }
-    }, 850);
-
+    };
+    const syncError = "Connection interrupted. Retrying automatically…";
+    const resume = () => {
+      if (!document.hidden) {
+        window.clearTimeout(timer);
+        void refresh();
+      }
+    };
+    if (run?.status === "running" || district)
+      timer = window.setTimeout(
+        refresh,
+        run?.status === "running" ? 900 : 12000,
+      );
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
-      if (advanceRequest.current === controller) advanceRequest.current = null;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
     };
-  }, [run, advancePaused]);
+  }, [workspace, busy, loading, context, district, importOpen, run]);
 
   async function command(action: WorkspaceAction) {
     const key = action.action === "scenario" ? action.scenario : action.action;
-    if (action.action === "stop") {
-      advanceRequest.current?.abort();
-      setAdvancePaused(true);
-    }
+    advanceRequest.current?.abort();
     setBusy(key);
     setError("");
     try {
-      const next = await requestWorkspace(action);
+      const next = await requestWorkspace(context, action);
       setWorkspace(next);
       if (action.action === "import") {
         setImportOpen(false);
         setCaseId(next.cases[0]?.id);
       }
       if (action.action === "start") {
-        setAdvancePaused(false);
         if (action.mode === "evidence-recovery" && next.run) {
           setCaseId(next.run.caseId);
           setView("cases");
@@ -287,10 +320,15 @@ export function Workbench({
     }
   }
 
-  const selected =
-    workspace?.cases.find((item) => item.id === caseId) || workspace?.cases[0];
-  const activeRun = run?.caseId === selected?.id ? run : null;
   const controlsInUse = run?.status === "running" || run?.status === "review";
+  const selected =
+    workspace?.cases.find(
+      (item) => item.id === (controlsInUse ? run.caseId : caseId),
+    ) || workspace?.cases[0];
+  const activeRun =
+    run?.caseId === selected?.id
+      ? run
+      : selected && workspace?.previousRuns?.[selected.id];
 
   return (
     <div className="app-shell">
@@ -329,12 +367,17 @@ export function Workbench({
             <button
               className="text-button"
               onClick={async () => {
-                await fetch("/api/session", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ logout: true }),
-                });
-                location.replace("/sign-in");
+                try {
+                  const response = await fetch("/api/session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ logout: true }),
+                  });
+                  if (!response.ok) throw new Error();
+                  location.replace("/sign-in");
+                } catch {
+                  setError("Could not sign out. Reconnect and try again.");
+                }
               }}
             >
               Sign out
@@ -366,11 +409,14 @@ export function Workbench({
             <div className="notice error-notice" role="alert">
               <CircleAlert size={18} aria-hidden="true" />
               <span>{error}</span>
-              {!workspace && (
+              {!busy && (
                 <button
                   className="text-button"
                   disabled={loading}
-                  onClick={() => void load()}
+                  onClick={() => {
+                    advanceRequest.current?.abort();
+                    void load();
+                  }}
                 >
                   Reload workspace
                 </button>
@@ -410,10 +456,19 @@ export function Workbench({
                       <span>Register v{workspace.version}</span>
                       <span>{district ? "Staff" : "Demo"}</span>
                     </div>
+                    {controlsInUse && (
+                      <p className="queue-note">
+                        {viewer
+                          ? "A coordinator is working on this case."
+                          : "Finish or stop this case to switch records or import a register."}
+                      </p>
+                    )}
                     <div className="queue-list">
                       {workspace.cases.map((item) => {
                         const status =
-                          run?.caseId === item.id ? run.status : undefined;
+                          run?.caseId === item.id
+                            ? run.status
+                            : workspace.previousRuns?.[item.id]?.status;
                         return (
                           <button
                             key={item.id}
@@ -593,6 +648,8 @@ export function Workbench({
                                 onClick={() =>
                                   void command({
                                     action: "start",
+                                    version: workspace.version,
+                                    previousRunId: run?.id ?? null,
                                     caseId: selected.id,
                                   })
                                 }
@@ -607,20 +664,6 @@ export function Workbench({
                                 {activeRun ? "Run again" : "Prepare follow-up"}
                               </button>
                             )}
-                            {activeRun?.status === "running" &&
-                              advancePaused &&
-                              !busy && (
-                                <button
-                                  className="button button-secondary"
-                                  onClick={() => {
-                                    setError("");
-                                    setAdvancePaused(false);
-                                  }}
-                                >
-                                  <Play size={16} />
-                                  Resume
-                                </button>
-                              )}
                             {activeRun?.status === "review" &&
                               activeRun.draft && (
                                 <a
@@ -780,12 +823,12 @@ export function Workbench({
               />
               {workspace ? (
                 <>
-                  {run?.status === "running" && (
+                  {controlsInUse && (
                     <div className="notice">
                       <Activity size={17} />
                       <span>
-                        Finish or stop the active workflow before running a
-                        safety check.
+                        Finish or stop the current case before starting a
+                        recovery drill.
                       </span>
                       <button
                         className="text-button"
@@ -815,7 +858,9 @@ export function Workbench({
                           onClick={() =>
                             void command({
                               action: "start",
-                              caseId: selected?.id,
+                              version: workspace.version,
+                              previousRunId: run?.id ?? null,
+                              caseId: selected!.id,
                               mode: "evidence-recovery",
                             })
                           }
@@ -896,6 +941,10 @@ function Workflow({
   onNetwork: () => void;
 }) {
   const stepsDone = run?.step || 0;
+  const recovery = run?.trace.find(
+    (entry) => entry.title === "Evidence verified by backup",
+  );
+  const lastEvent = run?.trace.at(-1);
 
   return (
     <section
@@ -915,6 +964,20 @@ function Workflow({
           View network <ArrowUpRight size={15} aria-hidden="true" />
         </button>
       </div>
+      {run?.status === "stopped" && lastEvent ? (
+        <p className="outcome" role="note">
+          {lastEvent.title}. {lastEvent.detail}
+        </p>
+      ) : (
+        recovery && (
+          <p className="outcome" role="note">
+            The first review disagreed with the register.{" "}
+            {agents.find((agent) => agent.id === recovery.agentId)?.name ??
+              "A backup reviewer"}{" "}
+            verified the original counts.
+          </p>
+        )
+      )}
       <ol className="timeline">
         {workflowSteps.map(({ name, description, icon: Icon }, index) => {
           const done = stepsDone > index;
@@ -1008,9 +1071,9 @@ function EvidencePanel({
 }) {
   const evidence = run && run.step >= 2 ? run.evidence : null;
   const attended = selected.daysEnrolled - selected.daysAbsent;
-  const percent = selected.daysEnrolled
-    ? Math.round((100 * attended) / selected.daysEnrolled)
-    : 0;
+  const percent =
+    evidence?.attendanceRate ??
+    Math.round((1000 * attended) / selected.daysEnrolled) / 10;
 
   return (
     <section
@@ -1048,15 +1111,22 @@ function EvidencePanel({
       <dl className="attendance-metrics">
         <div>
           <dt>Enrolled</dt>
-          <dd>{selected.daysEnrolled} days</dd>
+          <dd>
+            {selected.daysEnrolled}{" "}
+            {selected.daysEnrolled === 1 ? "day" : "days"}
+          </dd>
         </div>
         <div>
           <dt>Absent</dt>
-          <dd>{selected.daysAbsent} days</dd>
+          <dd>
+            {selected.daysAbsent} {selected.daysAbsent === 1 ? "day" : "days"}
+          </dd>
         </div>
         <div>
           <dt>Excused</dt>
-          <dd>{selected.daysExcused} days</dd>
+          <dd>
+            {selected.daysExcused} {selected.daysExcused === 1 ? "day" : "days"}
+          </dd>
         </div>
       </dl>
       <div className="source-note">
@@ -1160,16 +1230,16 @@ function ScenarioCard({
         </div>
         <button
           className="button button-secondary"
-          disabled={disabled}
+          disabled={disabled || !!result}
           onClick={onRun}
-          aria-label={`Run ${scenario.label.toLowerCase()} check`}
+          aria-label={`${result ? "Checked" : "Run check"} · ${scenario.label}`}
         >
           {pending ? (
             <LoaderCircle size={16} className="spin" />
           ) : (
             <Play size={15} />
           )}
-          Run check
+          {result ? "Checked" : "Run check"}
         </button>
       </div>
       {result && (

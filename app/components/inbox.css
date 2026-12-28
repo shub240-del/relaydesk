@@ -400,3 +400,39 @@
     flex-direction: row;
   }
 }
+.sidebar .storage-mode {
+  max-width: min(20vw, 260px);
+  overflow-wrap: anywhere;
+}
+.sidebar .topbar-modes {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .sidebar .topbar-modes {
+    max-width: 100%;
+  }
+  .sidebar .storage-mode {
+    max-width: 125px;
+  }
+  .queue-list button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.outcome,
+.queue-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--green-soft);
+  color: #324c3a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.outcome {
+  margin-top: 14px;
+}
+.queue-note {
+  grid-column: 1/-1;
+  margin: 6px 0;
+  font-size: 12px;
+}

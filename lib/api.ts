@@ -32,9 +32,18 @@ function change(body: Record<string, unknown>, district: boolean) {
   if (
     action === "start" &&
     typeof caseId === "string" &&
+    caseId.length > 0 &&
+    Number.isSafeInteger(version) &&
+    (body.previousRunId === null || typeof body.previousRunId === "string") &&
     (mode === undefined || (!district && mode === "evidence-recovery"))
   )
-    return (s: WorkspaceState) => startRun(s, caseId, mode);
+    return (s: WorkspaceState) => {
+      if (s.version !== version || (s.run?.id ?? null) !== body.previousRunId)
+        throw new WorkflowError(
+          "The inbox changed. Reload and check the latest case before starting.",
+        );
+      return startRun(s, caseId, mode);
+    };
   if (
     action === "scenario" &&
     !district &&
@@ -43,8 +52,20 @@ function change(body: Record<string, unknown>, district: boolean) {
   )
     return (s: WorkspaceState) => runScenario(s, scenario as Scenario);
   if (typeof runId === "string" && (action === "stop" || action === "approve"))
-    return (s: WorkspaceState) =>
-      action === "stop" ? stopRun(s, runId) : approveRun(s, runId);
+    return (s: WorkspaceState) => {
+      if (s.run?.id !== runId)
+        throw new WorkflowError(
+          "This run is no longer current. Reload the inbox.",
+        );
+      if (
+        action === "approve" &&
+        !["review", "approved"].includes(s.run.status)
+      )
+        throw new WorkflowError("This run cannot be approved.");
+      if (action === "stop" && s.run.status === "approved")
+        throw new WorkflowError("This run was already approved.");
+      return action === "stop" ? stopRun(s, runId) : approveRun(s, runId);
+    };
   throw new WorkflowError("Invalid workspace action.", 400);
 }
 
@@ -53,6 +74,13 @@ export async function workspace(req: NextRequest, district: boolean) {
     const user = district
       ? await staff(req.cookies.get(staffCookie)?.value)
       : null;
+    const pinned = req.headers.get("x-relaydesk-context");
+    if (
+      user &&
+      pinned !== null &&
+      pinned !== [user.uid, user.district, user.role].join(":")
+    )
+      throw new WorkflowError("Staff session changed. Sign in again.", 401);
     const current = req.cookies.get("relaydesk_session")?.value;
     const cookie =
       current && /^[\w-]{32}$/.test(current)
@@ -81,6 +109,7 @@ export async function workspace(req: NextRequest, district: boolean) {
         session,
         change(body, district),
         user?.uid ?? "Demo coordinator",
+        user?.uid,
       );
       if (body.action === "start" && state.run) {
         const job = { session, runId: state.run.id };
@@ -88,7 +117,12 @@ export async function workspace(req: NextRequest, district: boolean) {
           process.env.VERCEL &&
           (await send("relaydesk-pilot", job, {
             idempotencyKey: job.runId,
-          }).catch(() => null));
+          }).catch(() => {
+            console.warn(
+              "Queue dispatch failed. Running in the request background.",
+            );
+            return null;
+          }));
         if (!queued) after(() => processJob(job, 1000));
       }
     } else state = await readWorkspace(session);
@@ -108,6 +142,10 @@ export async function workspace(req: NextRequest, district: boolean) {
   } catch (e) {
     if (e instanceof WorkflowError)
       return NextResponse.json({ error: e.message }, { status: e.status });
+    console.error(
+      "Workspace request failed",
+      e instanceof Error ? e.name : "unknown",
+    );
     return NextResponse.json(
       { error: "Workspace unavailable. Please retry." },
       { status: 503 },

@@ -16,7 +16,11 @@ export function importRegister(
   const records = rows
     .trim()
     .split(/\r?\n/)
-    .map((line) => {
+    .map((raw) => {
+      const line = raw
+        .split(",")
+        .map((cell) => cell.trim())
+        .join(",");
       const match = /^([a-z-]+),([1-9]\d{0,2}),(\d{1,3}),(\d{1,3})$/.exec(line);
       const record = cases.find((c) => c.id === match?.[1]);
       if (
@@ -37,9 +41,20 @@ export function importRegister(
         daysEnrolled: +match[2],
         daysAbsent: +match[3],
         daysExcused: +match[4],
-        period: "Last " + Number(match[2]) + " school days",
+        period:
+          "Last " +
+          Number(match[2]) +
+          (+match[2] === 1 ? " school day" : " school days"),
         source: record.source + " · v" + version,
       };
     });
-  return { ...state, version, cases: records, run: null };
+  return {
+    ...state,
+    version,
+    cases: records,
+    run: null,
+    previousRuns: {},
+    draftLease: null,
+    assignedAgents: { intake: null, evidence: null, draft: null },
+  };
 }

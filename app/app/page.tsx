@@ -7,5 +7,11 @@ export default async function App() {
     () => null,
   );
   if (!user) redirect("/sign-in");
-  return <Workbench district={user.district} viewer={user.role === "viewer"} />;
+  return (
+    <Workbench
+      uid={user.uid}
+      district={user.district}
+      viewer={user.role === "viewer"}
+    />
+  );
 }

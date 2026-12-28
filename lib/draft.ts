@@ -124,7 +124,7 @@ export function renderDraft(
 ): Draft {
   const wording: Wording = modelWording ?? { opening: "direct", offer: "open" };
   const firstName = record.student.split(" ")[0];
-  const evidenceLine = `Our attendance register shows ${evidence.daysAbsent} absences out of the last ${evidence.daysEnrolled} school days for ${firstName}.`;
+  const evidenceLine = `Our attendance register shows ${evidence.daysAbsent} ${evidence.daysAbsent === 1 ? "absence" : "absences"} out of the last ${evidence.daysEnrolled} school ${evidence.daysEnrolled === 1 ? "day" : "days"} for ${firstName}.`;
 
   return {
     subject: `Attendance check-in for ${firstName}`,

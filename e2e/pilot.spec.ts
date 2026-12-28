@@ -37,8 +37,12 @@ test("demo import, recovery, stop, audit and all safety fixtures", async ({
     page.getByText("Stopped", { exact: true }).first(),
   ).toBeVisible();
   await page.getByText("Open safety checks").click();
-  for (const button of await page.getByText("Run check").all())
-    await button.click();
+  for (const name of ["Impersonation", "Fabricated reviews", "Bad work"]) {
+    await page.getByRole("button", { name: "Run check · " + name }).click();
+    await expect(
+      page.getByRole("button", { name: "Checked · " + name }),
+    ).toBeDisabled();
+  }
   await expect(page.getByText("Blocked", { exact: true })).toHaveCount(3);
   await page.getByText("Run recovery drill").click();
   await expect(page.getByText("Template draft")).toBeVisible({
@@ -219,3 +223,63 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+test("inbox remembers prior decisions after another case, reload and a missed poll", async ({
+  page,
+}) => {
+  await page.goto("/demo");
+  await page.getByText("Prepare follow-up").waitFor();
+  let interrupted = false;
+  await page.route("**/api/workspace", (route) => {
+    if (route.request().method() === "GET" && !interrupted) {
+      interrupted = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.getByText("Prepare follow-up").click();
+  await expect(page.getByText("Approve draft")).toBeVisible({ timeout: 15000 });
+  expect(interrupted).toBeTruthy();
+  await page.getByText("Approve draft").click();
+  await page.getByRole("button", { name: /Jordan Lee/ }).click();
+  await page.getByText("Prepare follow-up").click();
+  await page.getByText("Stop workflow").click();
+  await expect(page.getByRole("button", { name: /Jordan Lee/ })).toContainText(
+    "Stopped",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: /Casey Morgan/ }).click();
+  await expect(page.getByText("Attendance check-in for Casey")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Casey Morgan/ }),
+  ).toContainText("Approved");
+  await page.getByText("Import fictional register").click();
+  await expect(page.getByText("Register v2")).toBeVisible();
+  await expect(page.getByText("Attendance check-in for Casey")).toHaveCount(0);
+});
+
+test("staff sign-out clears access and stale membership cannot mutate", async ({
+  page,
+}) => {
+  const district = randomUUID();
+  await login(page, district, "coordinator");
+  await page.getByText("Import attendance").click();
+  await page.getByRole("textbox").fill("casey-morgan, 3, 1, 0");
+  await page.getByText("Import register").click();
+  await expect(page.getByRole("meter")).toHaveAttribute(
+    "aria-valuenow",
+    "66.7",
+  );
+  const db = database();
+  const ref = (
+    await db.collection("memberships").where("district", "==", district).get()
+  ).docs[0].ref;
+  await ref.update({ active: false });
+  expect((await page.request.get("/api/district")).status()).toBe(403);
+  await expect(
+    updateWorkspace("district-" + district, (s) => startRun(s), ref.id, ref.id),
+  ).rejects.toThrow(/access changed/);
+  await page.getByText("Sign out").click();
+  await expect(page).toHaveURL(/sign-in$/);
+  expect((await page.request.get("/api/district")).status()).toBe(401);
+});

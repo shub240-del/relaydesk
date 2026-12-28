@@ -90,13 +90,20 @@ export interface Workspace {
   cases: AttendanceCase[];
   agents: AgentProfile[];
   run: WorkflowRun | null;
+  previousRuns: Record<string, WorkflowRun>;
   scenarios: ScenarioResult[];
   storage: "demo" | "hosted-demo" | "firestore";
   draftMode: "template" | "gemini";
 }
 
 export type WorkspaceAction =
-  | { action: "start"; caseId?: string; mode?: WorkflowRun["mode"] }
+  | {
+      action: "start";
+      caseId: string;
+      version: number;
+      previousRunId: string | null;
+      mode?: WorkflowRun["mode"];
+    }
   | { action: "import"; version: number; rows?: string }
   | { action: "stop" | "approve"; runId: string }
   | { action: "scenario"; scenario: Scenario };

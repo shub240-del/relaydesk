@@ -95,3 +95,28 @@ test("workspace route rejects invalid payloads before making changes", async () 
   );
   assert.equal(crossSite.status, 403);
 });
+
+test("old registers, replayed starts and unknown decisions return conflicts", async () => {
+  const first = await GET(new NextRequest(url));
+  const cookie = first.headers.get("set-cookie")!.split(";")[0];
+  const current = await workspace(
+    await action(cookie, { action: "import", version: 1 }),
+  );
+  assert.equal(current.version, 2);
+  const start = {
+    action: "start",
+    version: 1,
+    caseId: "casey-morgan",
+    previousRunId: null,
+  } as const;
+  assert.equal((await action(cookie, start)).status, 409);
+  assert.equal(
+    (await action(cookie, { ...start, version: 2, previousRunId: "stale" }))
+      .status,
+    409,
+  );
+  assert.equal(
+    (await action(cookie, { action: "approve", runId: "no-run" })).status,
+    409,
+  );
+});

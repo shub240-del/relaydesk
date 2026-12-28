@@ -33,7 +33,11 @@ export async function processJob({ session, runId }: Job, delay = 0) {
       getRecord(reserved, reserved.run.caseId),
       reserved.run.evidence,
     );
-    await updateWorkspace(session, (s) => commitDraft(s, runId, lease, draft));
+    const committed = await updateWorkspace(session, (s) =>
+      commitDraft(s, runId, lease, draft),
+    );
+    if (committed.run?.id === runId && committed.run.status === "running")
+      throw new Error("Draft lease changed. Retry delivery.");
     return;
   }
 }
@@ -46,13 +50,26 @@ export async function drain() {
     .orderBy("created")
     .limit(20)
     .get();
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     jobs.docs.map(async (doc) => {
       const job = doc.data() as Job;
-      await processJob(job);
+      try {
+        await processJob(job);
+      } catch (err) {
+        // Move retryable jobs behind other work without recreating a stopped job.
+        await doc.ref.update(
+          { created: Date.now() },
+          { lastUpdateTime: doc.updateTime },
+        );
+        throw err;
+      }
       const state = await readWorkspace(job.session);
       if (state.run?.id !== job.runId || state.run.status !== "running")
         await doc.ref.delete();
     }),
   );
+  const failed = results.filter(
+    (result) => result.status === "rejected",
+  ).length;
+  if (failed) throw new Error(`${failed} delivery attempts need retry`);
 }

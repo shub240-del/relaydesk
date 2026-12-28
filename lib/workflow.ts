@@ -63,6 +63,7 @@ export function initialWorkspace(): WorkspaceState {
       ...scenarioProfiles,
     ],
     run: null,
+    previousRuns: {},
     scenarios: [],
     draftLease: null,
     assignedAgents: { intake: null, evidence: null, draft: null },
@@ -100,13 +101,18 @@ export function startRun(
     );
   }
 
-  const record = caseId
-    ? state.cases.find((item) => item.id === caseId)
-    : state.cases[0];
+  const record =
+    caseId !== undefined
+      ? state.cases.find((item) => item.id === caseId)
+      : state.cases[0];
   if (!record) throw new WorkflowError("This sample case does not exist.", 404);
 
   return {
     ...state,
+    // Preserve the last completed decision for each other case in this register.
+    previousRuns: state.run
+      ? { ...state.previousRuns, [state.run.caseId]: state.run }
+      : (state.previousRuns ?? {}),
     run: {
       id: randomUUID(),
       caseId: record.id,
@@ -141,7 +147,7 @@ function sourceEvidence(record: AttendanceCase): Evidence {
     daysEnrolled,
     daysExcused,
     attendanceRate: Math.round((1 - daysAbsent / daysEnrolled) * 1000) / 10,
-    summary: `${daysAbsent} absences in ${daysEnrolled} school days. ${daysExcused} recorded as excused.`,
+    summary: `${daysAbsent} ${daysAbsent === 1 ? "absence" : "absences"} in ${daysEnrolled} school ${daysEnrolled === 1 ? "day" : "days"}. ${daysExcused} recorded as excused.`,
   };
 }
 
@@ -440,7 +446,11 @@ export function commitDraft(
   draft: Draft,
 ): WorkspaceState {
   const run = state.run;
-  if (!sameRunningStep(run, runId, 2) || state.draftLease?.id !== leaseId)
+  if (
+    !sameRunningStep(run, runId, 2) ||
+    state.draftLease?.id !== leaseId ||
+    state.draftLease.expiresAt <= Date.now()
+  )
     return state;
 
   return {
@@ -503,6 +513,10 @@ export function approveRun(
   if (!intake || !evidence || !draft)
     throw new WorkflowError("The run is missing agent assignments.", 500);
 
+  if (!evidenceMatches(run.evidence, getRecord(state, run.caseId)))
+    throw new WorkflowError(
+      "The source changed. Stop this run and verify again.",
+    );
   const completed = [
     { agentId: intake, reviewerId: evidence },
     { agentId: evidence, reviewerId: draft },
